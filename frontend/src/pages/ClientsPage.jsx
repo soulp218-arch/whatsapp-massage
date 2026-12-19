@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import * as XLSX from 'xlsx';
 import {
   Plus,
   Upload,
@@ -11,6 +12,7 @@ import {
   X,
   Loader2,
   FileSpreadsheet,
+  Smartphone,
 } from 'lucide-react';
 import api from '../api/axios';
 
@@ -29,8 +31,11 @@ export default function ClientsPage({ notify }) {
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
+  const [sendStatusFilter, setSendStatusFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
   const [sendingId, setSendingId] = useState(null);
+  const [sendingSmsId, setSendingSmsId] = useState(null);
+  const [bulkDeleting, setBulkDeleting] = useState(false);
 
   // Add/Edit modal
   const [modalOpen, setModalOpen] = useState(false);
@@ -47,7 +52,13 @@ export default function ClientsPage({ notify }) {
   const fetchClients = () => {
     setLoading(true);
     api
-      .get('/clients', { params: { search, status: statusFilter } })
+      .get('/clients', {
+        params: {
+          search,
+          status: statusFilter,
+          send_status: sendStatusFilter,
+        },
+      })
       .then((res) => setClients(res.data.data || []))
       .catch(() => notify('error', 'Failed to load clients'))
       .finally(() => setLoading(false));
@@ -56,7 +67,7 @@ export default function ClientsPage({ notify }) {
   useEffect(() => {
     const timer = setTimeout(fetchClients, 250);
     return () => clearTimeout(timer);
-  }, [search, statusFilter]);
+  }, [search, statusFilter, sendStatusFilter]);
 
   const toggleSelect = (id) => {
     setSelectedIds((prev) =>
@@ -123,16 +134,47 @@ export default function ClientsPage({ notify }) {
     }
   };
 
-  // 1-Click Direct Send
+  const handleBulkDelete = async () => {
+    if (selectedIds.length === 0) return;
+    if (!window.confirm(`Delete ${selectedIds.length} selected client(s)?`)) return;
+    setBulkDeleting(true);
+    try {
+      const res = await api.post('/clients/bulk-delete', { client_ids: selectedIds });
+      notify('success', res.data.message);
+      setSelectedIds([]);
+      fetchClients();
+    } catch (err) {
+      notify('error', err.response?.data?.message || 'Failed to delete selected clients');
+    } finally {
+      setBulkDeleting(false);
+    }
+  };
+
+  // 1-Click Direct Send (WhatsApp)
   const handleQuickSend = async (client) => {
     setSendingId(client.id);
     try {
-      const res = await api.post(`/whatsapp/send/${client.id}`);
+      const res = await api.post(`/whatsapp/send/${client.id}`, { channel: 'whatsapp' });
       notify('success', `${client.name}: ${res.data.message}`);
+      fetchClients();
     } catch (err) {
       notify('error', err.response?.data?.message || 'WhatsApp send failed');
     } finally {
       setSendingId(null);
+    }
+  };
+
+  // 1-Click Normal SMS Send
+  const handleQuickSms = async (client) => {
+    setSendingSmsId(client.id);
+    try {
+      const res = await api.post(`/whatsapp/send/${client.id}`, { channel: 'sms' });
+      notify('success', `${client.name}: ${res.data.message}`);
+      fetchClients();
+    } catch (err) {
+      notify('error', err.response?.data?.message || 'SMS send failed');
+    } finally {
+      setSendingSmsId(null);
     }
   };
 
@@ -142,13 +184,20 @@ export default function ClientsPage({ notify }) {
     setImporting(true);
     setImportResult(null);
 
-    const formData = new FormData();
-    formData.append('file', importFile);
-
     try {
-      const res = await api.post('/clients/import', formData, {
-        headers: { 'Content-Type': 'multipart/form-data' },
-      });
+      const buffer = await importFile.arrayBuffer();
+      const workbook = XLSX.read(buffer, { type: 'array' });
+      const firstSheetName = workbook.SheetNames[0];
+      const sheet = workbook.Sheets[firstSheetName];
+      const rows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
+
+      if (!rows.length) {
+        notify('error', 'Excel / CSV sheet is empty');
+        setImporting(false);
+        return;
+      }
+
+      const res = await api.post('/clients/import', { clients: rows });
       setImportResult(res.data);
       notify('success', res.data.message);
       fetchClients();
@@ -159,25 +208,34 @@ export default function ClientsPage({ notify }) {
     }
   };
 
-  const downloadBlob = async (url, filename) => {
-    try {
-      const res = await api.get(url, { responseType: 'blob' });
-      const blobUrl = URL.createObjectURL(res.data);
-      const link = document.createElement('a');
-      link.href = blobUrl;
-      link.download = filename;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(blobUrl);
-    } catch {
-      notify('error', 'Download failed');
+  const handleExport = () => {
+    if (clients.length === 0) {
+      notify('error', 'No clients to export for current filter');
+      return;
     }
+    const hasAnyEmail = clients.some((c) => Boolean(c.email));
+    const exportRows = clients.map((c) => ({
+      Name: c.name,
+      'Mobile Number': c.phone,
+      ...(hasAnyEmail ? { Email: c.email || '' } : {}),
+    }));
+    const worksheet = XLSX.utils.json_to_sheet(exportRows);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Clients');
+    const dateStr = new Date().toISOString().slice(0, 10);
+    const suffix = sendStatusFilter ? `-${sendStatusFilter.replace('_', '-')}` : '';
+    XLSX.writeFile(workbook, `clients${suffix}-${dateStr}.xlsx`);
   };
 
-  const handleExport = () => {
-    const params = statusFilter ? `?status=${encodeURIComponent(statusFilter)}` : '';
-    downloadBlob(`/clients/export${params}`, 'clients.csv');
+  const handleDownloadSample = () => {
+    const sampleRows = [
+      { Name: 'Rahul Sharma', 'Mobile Number': '919876543210', Email: 'rahul@example.com' },
+      { Name: 'Priya Verma', 'Mobile Number': '919812345678', Email: '' },
+    ];
+    const worksheet = XLSX.utils.json_to_sheet(sampleRows);
+    const workbook = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(workbook, worksheet, 'Clients');
+    XLSX.writeFile(workbook, 'clients-sample.xlsx');
   };
 
   return (
@@ -191,7 +249,7 @@ export default function ClientsPage({ notify }) {
               type="text"
               value={search}
               onChange={(e) => setSearch(e.target.value)}
-              placeholder="Search name, phone, company..."
+              placeholder="Search name, phone..."
               className="w-full pl-9 pr-3 py-2 text-sm border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500"
             />
           </div>
@@ -205,6 +263,17 @@ export default function ClientsPage({ notify }) {
             <option value="active">Active</option>
             <option value="inactive">Inactive</option>
           </select>
+
+          <select
+            value={sendStatusFilter}
+            onChange={(e) => setSendStatusFilter(e.target.value)}
+            className="text-sm border border-slate-200 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"
+          >
+            <option value="">All Delivery</option>
+            <option value="sent">Sent</option>
+            <option value="not_sent">Not Sent</option>
+            <option value="failed">Failed</option>
+          </select>
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
@@ -217,7 +286,7 @@ export default function ClientsPage({ notify }) {
             className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
           >
             <Upload className="w-4 h-4" />
-            Import CSV
+            Import Excel
           </button>
 
           <button
@@ -225,7 +294,7 @@ export default function ClientsPage({ notify }) {
             className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
           >
             <Download className="w-4 h-4" />
-            Export CSV
+            Export Excel
           </button>
 
           <button
@@ -240,17 +309,31 @@ export default function ClientsPage({ notify }) {
 
       {/* Bulk action bar */}
       {selectedIds.length > 0 && (
-        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 flex items-center justify-between">
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
           <span className="text-sm font-medium text-emerald-900">
             {selectedIds.length} client(s) selected
           </span>
-          <button
-            onClick={() => navigate('/compose', { state: { selectedIds } })}
-            className="inline-flex items-center gap-2 px-4 py-1.5 text-sm font-medium rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
-          >
-            <Send className="w-4 h-4" />
-            Send Post / Message to Selected
-          </button>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              onClick={handleBulkDelete}
+              disabled={bulkDeleting}
+              className="inline-flex items-center gap-2 px-4 py-1.5 text-sm font-medium rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white"
+            >
+              {bulkDeleting ? (
+                <Loader2 className="w-4 h-4 animate-spin" />
+              ) : (
+                <Trash2 className="w-4 h-4" />
+              )}
+              {bulkDeleting ? 'Deleting...' : 'Delete Selected'}
+            </button>
+            <button
+              onClick={() => navigate('/compose', { state: { selectedIds } })}
+              className="inline-flex items-center gap-2 px-4 py-1.5 text-sm font-medium rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
+            >
+              <Send className="w-4 h-4" />
+              Send Post / Message to Selected
+            </button>
+          </div>
         </div>
       )}
 
@@ -270,7 +353,6 @@ export default function ClientsPage({ notify }) {
                 </th>
                 <th className="px-4 py-3">Client</th>
                 <th className="px-4 py-3">WhatsApp Phone</th>
-                <th className="px-4 py-3">Company</th>
                 <th className="px-4 py-3">Status</th>
                 <th className="px-4 py-3 text-right">1-Click Send &amp; Actions</th>
               </tr>
@@ -278,14 +360,14 @@ export default function ClientsPage({ notify }) {
             <tbody className="divide-y divide-slate-100">
               {loading ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
+                  <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
                     Loading clients...
                   </td>
                 </tr>
               ) : clients.length === 0 ? (
                 <tr>
-                  <td colSpan={6} className="px-4 py-10 text-center text-slate-400">
-                    No clients found. Add a client or Import CSV to get started.
+                  <td colSpan={5} className="px-4 py-10 text-center text-slate-400">
+                    No clients found. Add a client or Import Excel to get started.
                   </td>
                 </tr>
               ) : (
@@ -304,24 +386,38 @@ export default function ClientsPage({ notify }) {
                       {client.email && <p className="text-xs text-slate-500">{client.email}</p>}
                     </td>
                     <td className="px-4 py-3 font-mono text-xs text-slate-700">{client.phone}</td>
-                    <td className="px-4 py-3 text-slate-600">{client.company || '—'}</td>
                     <td className="px-4 py-3">
-                      <span
-                        className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
-                          client.status === 'active'
-                            ? 'bg-emerald-50 text-emerald-700'
-                            : 'bg-slate-100 text-slate-600'
-                        }`}
-                      >
-                        {client.status}
-                      </span>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <span
+                          className={`inline-flex px-2 py-0.5 rounded-full text-xs font-medium ${
+                            client.status === 'active'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {client.status}
+                        </span>
+                        {client.sent_count > 0 ? (
+                          <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-sky-50 text-sky-700">
+                            Sent ({client.sent_count})
+                          </span>
+                        ) : client.failed_count > 0 ? (
+                          <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-rose-50 text-rose-700">
+                            Failed
+                          </span>
+                        ) : (
+                          <span className="inline-flex px-2 py-0.5 rounded-full text-[11px] font-medium bg-slate-100 text-slate-500">
+                            Not Sent
+                          </span>
+                        )}
+                      </div>
                     </td>
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
                         <button
                           onClick={() => handleQuickSend(client)}
                           disabled={sendingId === client.id}
-                          title="1-Click Send Quick WhatsApp Message"
+                          title="1-Click Send WhatsApp Message"
                           className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white"
                         >
                           {sendingId === client.id ? (
@@ -330,6 +426,19 @@ export default function ClientsPage({ notify }) {
                             <Send className="w-3.5 h-3.5" />
                           )}
                           1-Click Send
+                        </button>
+                        <button
+                          onClick={() => handleQuickSms(client)}
+                          disabled={sendingSmsId === client.id}
+                          title="Send Normal Text Message (SMS)"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-60 text-sky-700"
+                        >
+                          {sendingSmsId === client.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <Smartphone className="w-3.5 h-3.5" />
+                          )}
+                          SMS
                         </button>
                         <button
                           onClick={() => openEdit(client)}
@@ -411,14 +520,6 @@ export default function ClientsPage({ notify }) {
                 </div>
               </div>
               <div>
-                <label className="block text-xs font-medium text-slate-600 mb-1">Company</label>
-                <input
-                  value={form.company}
-                  onChange={(e) => setForm({ ...form, company: e.target.value })}
-                  className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl"
-                />
-              </div>
-              <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">Notes</label>
                 <textarea
                   rows={2}
@@ -453,28 +554,29 @@ export default function ClientsPage({ notify }) {
         <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4">
             <div className="flex items-center justify-between">
-              <h3 className="font-semibold text-slate-900">Import Clients (CSV)</h3>
+              <h3 className="font-semibold text-slate-900">Import Clients (Excel / CSV)</h3>
               <button onClick={() => setImportOpen(false)} className="text-slate-400 hover:text-slate-600">
                 <X className="w-5 h-5" />
               </button>
             </div>
             <p className="text-xs text-slate-500">
-              CSV columns: <code>name, phone, email, company, status, notes</code>. Duplicate phone
-              numbers will be updated automatically.
+              Excel columns: <code>Name</code>, <code>Mobile Number</code>, and{' '}
+              <code>Email</code> (Optional). Supports <code>.xlsx</code>, <code>.xls</code>,{' '}
+              <code>.csv</code>. Sheets without Email are accepted automatically.
             </p>
             <button
               type="button"
-              onClick={() => downloadBlob('/clients/sample-csv', 'clients-sample.csv')}
+              onClick={handleDownloadSample}
               className="inline-flex items-center gap-1.5 text-xs font-medium text-emerald-600 hover:underline"
             >
               <FileSpreadsheet className="w-4 h-4" />
-              Download Sample CSV
+              Download Sample Excel (.xlsx)
             </button>
 
             <form onSubmit={handleImport} className="space-y-3">
               <input
                 type="file"
-                accept=".csv,text/csv"
+                accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
                 required
                 onChange={(e) => setImportFile(e.target.files?.[0] || null)}
                 className="block w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-medium file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"

@@ -7,6 +7,7 @@ use App\Jobs\SendWhatsappMessageJob;
 use App\Models\Client;
 use App\Models\WhatsappLog;
 use App\Models\WhatsappSetting;
+use App\Services\SmsService;
 use App\Services\WhatsappService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -14,13 +15,16 @@ use Illuminate\Validation\Rule;
 
 class WhatsappController extends Controller
 {
-    public function __construct(private readonly WhatsappService $whatsapp)
-    {
+    public function __construct(
+        private readonly WhatsappService $whatsapp,
+        private readonly SmsService $sms,
+    ) {
     }
 
     public function sendToClient(Request $request, Client $client): JsonResponse
     {
         $validated = $request->validate([
+            'channel' => ['nullable', Rule::in(['whatsapp', 'sms'])],
             'message' => ['nullable', 'string', 'max:4096'],
             'media_url' => ['nullable', 'url', 'max:1000'],
             'template_name' => ['nullable', 'string', 'max:255'],
@@ -28,9 +32,22 @@ class WhatsappController extends Controller
         ]);
 
         $settings = WhatsappSetting::current();
+        $channel = $validated['channel'] ?? 'whatsapp';
         $message = trim((string) ($validated['message'] ?? ''));
         if ($message === '') {
             $message = $settings->quick_message ?: 'Hello {{name}}, thanks for connecting with us!';
+        }
+
+        if ($channel === 'sms') {
+            $log = $this->sms->sendToClient($client, $message);
+            $statusCode = $log->status === 'failed' ? 422 : 200;
+
+            return response()->json([
+                'message' => $log->status === 'failed'
+                    ? ($log->error_message ?: 'Failed to send SMS')
+                    : ($log->status === 'simulated' ? 'Test SMS simulated & logged' : 'Normal SMS sent!'),
+                'data' => $log,
+            ], $statusCode);
         }
 
         $mediaUrl = $validated['media_url'] ?? $settings->quick_media_url;
@@ -58,6 +75,7 @@ class WhatsappController extends Controller
     public function sendBulk(Request $request): JsonResponse
     {
         $validated = $request->validate([
+            'channel' => ['nullable', Rule::in(['whatsapp', 'sms'])],
             'client_ids' => ['required', 'array', 'min:1'],
             'client_ids.*' => ['integer', 'exists:clients,id'],
             'message' => ['nullable', 'string', 'max:4096'],
@@ -67,12 +85,19 @@ class WhatsappController extends Controller
         ]);
 
         $settings = WhatsappSetting::current();
+        $channel = $validated['channel'] ?? 'whatsapp';
         $message = trim((string) ($validated['message'] ?? ''));
         $templateName = isset($validated['template_name']) ? trim((string) $validated['template_name']) : null;
         $templateLang = $validated['template_lang'] ?? ($settings->default_template_lang ?: 'en_US');
         $mediaUrl = $validated['media_url'] ?? null;
 
-        if ($message === '' && empty($templateName)) {
+        if ($channel === 'sms' && $message === '') {
+            return response()->json([
+                'message' => 'Message text is required for SMS.',
+            ], 422);
+        }
+
+        if ($channel === 'whatsapp' && $message === '' && empty($templateName)) {
             return response()->json([
                 'message' => 'Either message text or a Meta template name is required.',
             ], 422);
@@ -88,14 +113,15 @@ class WhatsappController extends Controller
                     $message,
                     $mediaUrl,
                     $templateName,
-                    $templateLang
+                    $templateLang,
+                    $channel
                 );
             }
 
             return response()->json([
                 'queued' => true,
                 'total' => $clients->count(),
-                'message' => "Queued {$clients->count()} clients for background delivery. Check Message Logs for live progress.",
+                'message' => "Queued {$clients->count()} clients for background {$channel} delivery. Check Message Logs for live progress.",
             ], 202);
         }
 
@@ -104,13 +130,10 @@ class WhatsappController extends Controller
         $logs = [];
 
         foreach ($clients as $client) {
-            $log = $this->whatsapp->sendToClient(
-                $client,
-                $message,
-                $mediaUrl,
-                $templateName,
-                $templateLang
-            );
+            $log = $channel === 'sms'
+                ? $this->sms->sendToClient($client, $message)
+                : $this->whatsapp->sendToClient($client, $message, $mediaUrl, $templateName, $templateLang);
+
             $logs[] = $log;
             if ($log->status === 'failed') {
                 $failed++;
@@ -135,6 +158,12 @@ class WhatsappController extends Controller
         if ($status = $request->query('status')) {
             if (in_array($status, ['sent', 'simulated', 'failed'], true)) {
                 $query->where('status', $status);
+            }
+        }
+
+        if ($channel = $request->query('channel')) {
+            if (in_array($channel, ['whatsapp', 'sms'], true)) {
+                $query->where('channel', $channel);
             }
         }
 
@@ -164,19 +193,76 @@ class WhatsappController extends Controller
             'quick_media_url' => ['nullable', 'url', 'max:1000'],
             'default_template_name' => ['nullable', 'string', 'max:255'],
             'default_template_lang' => ['nullable', 'string', 'max:20'],
+            'sms_provider' => ['nullable', Rule::in(['disabled', 'test', 'fast2sms', 'twilio', 'custom_sms'])],
+            'sms_api_url' => ['nullable', 'url', 'max:500'],
+            'sms_api_key' => ['nullable', 'string', 'max:2000'],
+            'sms_sender_id' => ['nullable', 'string', 'max:50'],
+            'sms_auto_fallback' => ['nullable', 'boolean'],
         ]);
 
         $settings = WhatsappSetting::current();
-        $data = collect($validated)->except('access_token')->toArray();
+        $data = collect($validated)->except(['access_token', 'sms_api_key'])->toArray();
 
         if (! empty($validated['access_token'])) {
             $data['access_token'] = $validated['access_token'];
         }
 
+        if (! empty($validated['sms_api_key'])) {
+            $data['sms_api_key'] = $validated['sms_api_key'];
+        }
+
         $settings->update($data);
 
         return response()->json([
-            'message' => 'WhatsApp settings saved successfully',
+            'message' => 'API settings saved successfully',
+            'data' => $this->formatSettings($settings),
+        ]);
+    }
+
+    public function metaConnect(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'meta_app_id' => ['nullable', 'string', 'max:100'],
+            'meta_config_id' => ['nullable', 'string', 'max:100'],
+            'waba_id' => ['required', 'string', 'max:100'],
+            'phone_number_id' => ['required', 'string', 'max:100'],
+            'access_token' => ['required', 'string', 'max:2000'],
+            'business_name' => ['nullable', 'string', 'max:255'],
+            'connected_phone' => ['nullable', 'string', 'max:40'],
+        ]);
+
+        $settings = WhatsappSetting::current();
+        $settings->update([
+            'provider' => 'meta_cloud',
+            'meta_app_id' => $validated['meta_app_id'] ?? $settings->meta_app_id,
+            'meta_config_id' => $validated['meta_config_id'] ?? $settings->meta_config_id,
+            'waba_id' => $validated['waba_id'],
+            'phone_number_id' => $validated['phone_number_id'],
+            'access_token' => $validated['access_token'],
+            'business_name' => $validated['business_name'] ?? 'WhatsApp Business Account',
+            'connected_phone' => $validated['connected_phone'] ?? null,
+        ]);
+
+        return response()->json([
+            'message' => 'WhatsApp Business Account connected successfully!',
+            'data' => $this->formatSettings($settings),
+        ]);
+    }
+
+    public function metaDisconnect(): JsonResponse
+    {
+        $settings = WhatsappSetting::current();
+        $settings->update([
+            'provider' => 'test',
+            'waba_id' => null,
+            'phone_number_id' => null,
+            'access_token' => null,
+            'business_name' => null,
+            'connected_phone' => null,
+        ]);
+
+        return response()->json([
+            'message' => 'WhatsApp Business Account disconnected.',
             'data' => $this->formatSettings($settings),
         ]);
     }
@@ -187,12 +273,25 @@ class WhatsappController extends Controller
             'provider' => $settings->provider,
             'api_url' => $settings->api_url ?? '',
             'phone_number_id' => $settings->phone_number_id ?? '',
+            'meta_app_id' => $settings->meta_app_id ?? '',
+            'meta_config_id' => $settings->meta_config_id ?? '',
+            'waba_id' => $settings->waba_id ?? '',
+            'business_name' => $settings->business_name ?? '',
+            'connected_phone' => $settings->connected_phone ?? '',
+            'is_meta_connected' => $settings->provider === 'meta_cloud'
+                && ! empty($settings->phone_number_id)
+                && ! empty($settings->access_token),
             'has_token' => ! empty($settings->access_token),
             'default_country_code' => $settings->default_country_code ?? '91',
             'quick_message' => $settings->quick_message ?? '',
             'quick_media_url' => $settings->quick_media_url ?? '',
             'default_template_name' => $settings->default_template_name ?? '',
             'default_template_lang' => $settings->default_template_lang ?? 'en_US',
+            'sms_provider' => $settings->sms_provider ?? 'test',
+            'sms_api_url' => $settings->sms_api_url ?? '',
+            'has_sms_key' => ! empty($settings->sms_api_key),
+            'sms_sender_id' => $settings->sms_sender_id ?? '',
+            'sms_auto_fallback' => (bool) $settings->sms_auto_fallback,
         ];
     }
 }

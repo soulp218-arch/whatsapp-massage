@@ -3,6 +3,7 @@
 namespace App\Jobs;
 
 use App\Models\Client;
+use App\Services\SmsService;
 use App\Services\WhatsappService;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Queue\Queueable;
@@ -19,13 +20,19 @@ class SendWhatsappMessageJob implements ShouldQueue
         public readonly ?string $mediaUrl = null,
         public readonly ?string $templateName = null,
         public readonly ?string $templateLang = null,
+        public readonly string $channel = 'whatsapp',
     ) {
     }
 
-    public function handle(WhatsappService $whatsapp): void
+    public function handle(WhatsappService $whatsapp, SmsService $sms): void
     {
         $client = Client::find($this->clientId);
         if (! $client) {
+            return;
+        }
+
+        if ($this->channel === 'sms') {
+            $sms->sendToClient($client, $this->message);
             return;
         }
 

@@ -13,20 +13,34 @@ class ClientController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
-        $query = Client::query()->latest();
+        $query = Client::query()
+            ->withCount([
+                'whatsappLogs as sent_count' => fn ($q) => $q->whereIn('status', ['sent', 'simulated']),
+                'whatsappLogs as failed_count' => fn ($q) => $q->where('status', 'failed'),
+            ])
+            ->latest();
 
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where(function ($q) use ($search) {
                 $q->where('name', 'like', "%{$search}%")
                     ->orWhere('phone', 'like', "%{$search}%")
-                    ->orWhere('email', 'like', "%{$search}%")
-                    ->orWhere('company', 'like', "%{$search}%");
+                    ->orWhere('email', 'like', "%{$search}%");
             });
         }
 
         if ($status = $request->query('status')) {
             if (in_array($status, ['active', 'inactive'], true)) {
                 $query->where('status', $status);
+            }
+        }
+
+        if ($sendStatus = $request->query('send_status')) {
+            if ($sendStatus === 'sent') {
+                $query->whereHas('whatsappLogs', fn ($q) => $q->whereIn('status', ['sent', 'simulated']));
+            } elseif ($sendStatus === 'not_sent') {
+                $query->whereDoesntHave('whatsappLogs', fn ($q) => $q->whereIn('status', ['sent', 'simulated']));
+            } elseif ($sendStatus === 'failed') {
+                $query->whereHas('whatsappLogs', fn ($q) => $q->where('status', 'failed'));
             }
         }
 
@@ -85,8 +99,33 @@ class ClientController extends Controller
         ]);
     }
 
+    public function bulkDestroy(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'client_ids' => ['required', 'array', 'min:1'],
+            'client_ids.*' => ['integer', 'exists:clients,id'],
+        ]);
+
+        $deleted = Client::whereIn('id', $validated['client_ids'])->delete();
+
+        return response()->json([
+            'message' => "{$deleted} client(s) deleted successfully",
+            'deleted' => $deleted,
+        ]);
+    }
+
     public function import(Request $request): JsonResponse
     {
+        // Support parsed Excel rows sent as JSON { clients: [...] }
+        if ($request->has('clients') && is_array($request->input('clients'))) {
+            $request->validate([
+                'clients' => ['required', 'array', 'min:1'],
+            ]);
+
+            return $this->importRows($request->input('clients'));
+        }
+
+        // Fallback: CSV file upload
         $request->validate([
             'file' => ['required', 'file', 'mimes:csv,txt', 'max:5120'],
         ]);
@@ -101,36 +140,63 @@ class ClientController extends Controller
         $header = fgetcsv($handle);
         if (! $header) {
             fclose($handle);
-            return response()->json(['message' => 'CSV file is empty'], 422);
+            return response()->json(['message' => 'File is empty'], 422);
         }
 
-        // Strip UTF-8 BOM from first header cell if present
         $header[0] = preg_replace('/^\xEF\xBB\xBF/', '', (string) $header[0]);
         $columns = array_map(fn ($col) => strtolower(trim((string) $col)), $header);
 
-        $imported = 0;
-        $updated = 0;
-        $skipped = 0;
-        $errors = [];
-        $rowNumber = 1;
-
+        $rows = [];
         while (($row = fgetcsv($handle)) !== false) {
-            $rowNumber++;
             if (count(array_filter($row, fn ($v) => trim((string) $v) !== '')) === 0) {
                 continue;
             }
-
             $assoc = [];
             foreach ($columns as $idx => $col) {
                 $assoc[$col] = isset($row[$idx]) ? trim((string) $row[$idx]) : null;
             }
+            $rows[] = $assoc;
+        }
+        fclose($handle);
 
-            $name = $assoc['name'] ?? null;
-            $phone = $assoc['phone'] ?? ($assoc['whatsapp'] ?? ($assoc['mobile'] ?? null));
+        return $this->importRows($rows);
+    }
+
+    private function importRows(array $rows): JsonResponse
+    {
+        $imported = 0;
+        $updated = 0;
+        $skipped = 0;
+        $errors = [];
+
+        foreach ($rows as $index => $rawRow) {
+            $rowNumber = $index + 2;
+            $assoc = [];
+            foreach ($rawRow as $k => $v) {
+                $normalizedKey = strtolower(trim((string) $k));
+                $assoc[$normalizedKey] = is_scalar($v) ? trim((string) $v) : null;
+            }
+
+            $name = $assoc['name']
+                ?? $assoc['client name']
+                ?? $assoc['client_name']
+                ?? $assoc['full name']
+                ?? $assoc['full_name']
+                ?? null;
+
+            $phone = $assoc['phone']
+                ?? $assoc['mobile']
+                ?? $assoc['mobile number']
+                ?? $assoc['mobile_number']
+                ?? $assoc['phone number']
+                ?? $assoc['phone_number']
+                ?? $assoc['whatsapp']
+                ?? $assoc['contact']
+                ?? null;
 
             if (empty($name) || empty($phone)) {
                 $skipped++;
-                $errors[] = "Row {$rowNumber}: name and phone are required.";
+                $errors[] = "Row {$rowNumber}: Name and Mobile Number are required.";
                 continue;
             }
 
@@ -138,13 +204,19 @@ class ClientController extends Controller
                 ? strtolower((string) ($assoc['status'] ?? 'active'))
                 : 'active';
 
+            $email = $assoc['email']
+                ?? $assoc['e-mail']
+                ?? $assoc['email address']
+                ?? $assoc['email_address']
+                ?? $assoc['mail']
+                ?? null;
+
             $existing = Client::where('phone', $phone)->first();
             $payload = [
                 'name' => $name,
                 'phone' => $phone,
-                'email' => $assoc['email'] ?: null,
-                'company' => $assoc['company'] ?: null,
-                'notes' => $assoc['notes'] ?: null,
+                'email' => ! empty($email) ? $email : null,
+                'notes' => ! empty($assoc['notes']) ? $assoc['notes'] : null,
                 'status' => $status,
             ];
 
@@ -156,8 +228,6 @@ class ClientController extends Controller
                 $imported++;
             }
         }
-
-        fclose($handle);
 
         return response()->json([
             'message' => "Import completed: {$imported} added, {$updated} updated, {$skipped} skipped.",
@@ -181,20 +251,13 @@ class ClientController extends Controller
 
         return response()->streamDownload(function () use ($clients) {
             $out = fopen('php://output', 'w');
-            // UTF-8 BOM for Excel compatibility
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['id', 'name', 'phone', 'email', 'company', 'status', 'notes', 'created_at']);
+            fputcsv($out, ['Name', 'Mobile Number']);
 
             foreach ($clients as $client) {
                 fputcsv($out, [
-                    $client->id,
                     $client->name,
                     $client->phone,
-                    $client->email,
-                    $client->company,
-                    $client->status,
-                    $client->notes,
-                    $client->created_at?->toDateTimeString(),
                 ]);
             }
 
@@ -209,9 +272,9 @@ class ClientController extends Controller
         return response()->streamDownload(function () {
             $out = fopen('php://output', 'w');
             fwrite($out, "\xEF\xBB\xBF");
-            fputcsv($out, ['name', 'phone', 'email', 'company', 'status', 'notes']);
-            fputcsv($out, ['Rahul Sharma', '919876543210', 'rahul@example.com', 'Sharma Traders', 'active', 'VIP Client']);
-            fputcsv($out, ['Priya Verma', '919812345678', 'priya@example.com', 'Verma Studio', 'active', 'Interested in monthly plan']);
+            fputcsv($out, ['Name', 'Mobile Number']);
+            fputcsv($out, ['Rahul Sharma', '919876543210']);
+            fputcsv($out, ['Priya Verma', '919812345678']);
             fclose($out);
         }, 'clients-sample.csv', [
             'Content-Type' => 'text/csv; charset=UTF-8',

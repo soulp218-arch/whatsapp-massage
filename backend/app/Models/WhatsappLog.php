@@ -10,6 +10,7 @@ class WhatsappLog extends Model
     protected $fillable = [
         'client_id',
         'client_name',
+        'channel',
         'phone',
         'message_type',
         'message',

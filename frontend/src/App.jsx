@@ -7,6 +7,7 @@ import LoginPage from './pages/LoginPage';
 import DashboardPage from './pages/DashboardPage';
 import ClientsPage from './pages/ClientsPage';
 import ComposePage from './pages/ComposePage';
+import TemplatesPage from './pages/TemplatesPage';
 import LogsPage from './pages/LogsPage';
 import SettingsPage from './pages/SettingsPage';
 
@@ -119,6 +120,7 @@ export default function App() {
           <Route path="/" element={<DashboardPage />} />
           <Route path="/clients" element={<ClientsPage notify={notify} />} />
           <Route path="/compose" element={<ComposePage notify={notify} />} />
+          <Route path="/templates" element={<TemplatesPage notify={notify} />} />
           <Route path="/logs" element={<LogsPage notify={notify} />} />
           <Route
             path="/settings"

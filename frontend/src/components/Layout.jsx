@@ -12,6 +12,7 @@ import {
   ChevronDown,
   LogOut,
   X,
+  FileCode2,
 } from 'lucide-react';
 
 const navGroups = [
@@ -27,6 +28,7 @@ const navGroups = [
     title: 'WHATSAPP',
     items: [
       { to: '/compose', label: 'Send Post / Message', icon: Send },
+      { to: '/templates', label: 'Create Template', icon: FileCode2 },
       { to: '/logs', label: 'Message Logs', icon: History },
     ],
   },

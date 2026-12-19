@@ -10,6 +10,10 @@ use Throwable;
 
 class WhatsappService
 {
+    public function __construct(private readonly SmsService $smsService)
+    {
+    }
+
     public function normalizePhone(string $phone, string $defaultCountryCode = '91'): string
     {
         $digits = preg_replace('/\D+/', '', $phone) ?? '';
@@ -54,6 +58,7 @@ class WhatsappService
         $logData = [
             'client_id' => $client->id,
             'client_name' => $client->name,
+            'channel' => 'whatsapp',
             'phone' => $phone,
             'message_type' => $type,
             'message' => $templateName ? "[Template: {$templateName}] {$message}" : $message,
@@ -76,8 +81,9 @@ class WhatsappService
         }
 
         try {
+            $log = null;
             if ($settings->provider === 'meta_cloud') {
-                return $this->sendViaMetaCloud(
+                $log = $this->sendViaMetaCloud(
                     $settings,
                     $client,
                     $phone,
@@ -88,24 +94,29 @@ class WhatsappService
                     $templateLang,
                     $logData
                 );
+            } elseif ($settings->provider === 'custom') {
+                $log = $this->sendViaCustomApi($settings, $phone, $message, $mediaUrl, $type, $logData);
+            } else {
+                $log = WhatsappLog::create([
+                    ...$logData,
+                    'status' => 'failed',
+                    'error_message' => "Unsupported provider: {$settings->provider}",
+                ]);
             }
-
-            if ($settings->provider === 'custom') {
-                return $this->sendViaCustomApi($settings, $phone, $message, $mediaUrl, $type, $logData);
-            }
-
-            return WhatsappLog::create([
-                ...$logData,
-                'status' => 'failed',
-                'error_message' => "Unsupported provider: {$settings->provider}",
-            ]);
         } catch (Throwable $e) {
-            return WhatsappLog::create([
+            $log = WhatsappLog::create([
                 ...$logData,
                 'status' => 'failed',
                 'error_message' => $e->getMessage(),
             ]);
         }
+
+        // Auto-fallback to Normal SMS if WhatsApp failed and fallback is enabled
+        if ($log->status === 'failed' && $settings->sms_auto_fallback && $settings->sms_provider !== 'disabled') {
+            $this->smsService->sendToClient($client, $rawMessage);
+        }
+
+        return $log;
     }
 
     private function sendViaMetaCloud(

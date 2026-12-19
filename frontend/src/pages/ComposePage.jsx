@@ -12,13 +12,14 @@ import {
   XCircle,
   Smartphone,
   Users,
+  Upload,
 } from 'lucide-react';
 import api from '../api/axios';
 
 const PRESETS = [
   {
     label: 'Special Offer',
-    text: 'Hi {{name}}, we have an exclusive offer for {{company}} this week! Reply to claim your discount.',
+    text: 'Hi {{name}}, we have an exclusive offer for you this week! Reply to claim your discount.',
   },
   {
     label: 'Product Update',
@@ -34,15 +35,17 @@ export default function ComposePage({ notify }) {
   const location = useLocation();
   const [clients, setClients] = useState([]);
   const [selectedIds, setSelectedIds] = useState(location.state?.selectedIds || []);
-  const [mode, setMode] = useState('post'); // 'post' | 'template'
+  const [mode, setMode] = useState(location.state?.mode || 'post'); // 'post' | 'template' | 'sms'
   const [message, setMessage] = useState(
-    'Hello {{name}}, here is our latest update from {{company}}!'
+    location.state?.message || 'Hello {{name}}, here is our latest update!'
   );
-  const [mediaUrl, setMediaUrl] = useState('');
+  const [businessName, setBusinessName] = useState('Your Business');
+  const [mediaUrl, setMediaUrl] = useState(location.state?.mediaUrl || '');
   const [imageError, setImageError] = useState(false);
-  const [templateName, setTemplateName] = useState('');
-  const [templateLang, setTemplateLang] = useState('en_US');
+  const [templateName, setTemplateName] = useState(location.state?.templateName || '');
+  const [templateLang, setTemplateLang] = useState(location.state?.templateLang || 'en_US');
   const [sending, setSending] = useState(false);
+  const [uploadingImage, setUploadingImage] = useState(false);
   const [search, setSearch] = useState('');
 
   useEffect(() => {
@@ -51,6 +54,7 @@ export default function ComposePage({ notify }) {
       const d = res.data?.data;
       if (d?.default_template_name) setTemplateName(d.default_template_name);
       if (d?.default_template_lang) setTemplateLang(d.default_template_lang);
+      if (d?.business_name) setBusinessName(d.business_name);
     });
   }, []);
 
@@ -104,6 +108,27 @@ export default function ComposePage({ notify }) {
     setSelectedIds(filteredClients.map((c) => c.id));
   };
 
+  const handleImageUpload = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setUploadingImage(true);
+    const fd = new FormData();
+    fd.append('file', file);
+    try {
+      const res = await api.post('/media/upload', fd, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      setImageError(false);
+      setMediaUrl(res.data.url);
+      notify('success', `${file.name} uploaded!`);
+    } catch (err) {
+      notify('error', err.response?.data?.message || 'Image upload failed');
+    } finally {
+      setUploadingImage(false);
+      e.target.value = '';
+    }
+  };
+
   const handleSend = async (e) => {
     e.preventDefault();
     if (selectedIds.length === 0) {
@@ -119,9 +144,10 @@ export default function ComposePage({ notify }) {
     setSending(true);
     try {
       const payload = {
+        channel: mode === 'sms' ? 'sms' : 'whatsapp',
         client_ids: selectedIds,
-        message: mode === 'post' ? message : message.trim(),
-        media_url: mediaUrl.trim() || null,
+        message: mode === 'template' ? message.trim() : message,
+        media_url: mode === 'sms' ? null : mediaUrl.trim() || null,
         template_name: mode === 'template' ? templateName.trim() : null,
         template_lang: mode === 'template' ? templateLang.trim() || 'en_US' : null,
       };
@@ -161,7 +187,7 @@ export default function ComposePage({ notify }) {
                 mode === 'post' ? 'bg-white text-slate-900 shadow-xs' : 'text-slate-500'
               }`}
             >
-              Text / Image Post
+              WhatsApp Post
             </button>
             <button
               type="button"
@@ -171,6 +197,15 @@ export default function ComposePage({ notify }) {
               }`}
             >
               Meta Template
+            </button>
+            <button
+              type="button"
+              onClick={() => setMode('sms')}
+              className={`px-3 py-1.5 rounded-lg text-xs font-medium transition ${
+                mode === 'sms' ? 'bg-white text-sky-700 shadow-xs' : 'text-slate-500'
+              }`}
+            >
+              Normal SMS
             </button>
           </div>
         </div>
@@ -243,7 +278,7 @@ export default function ComposePage({ notify }) {
           />
           <div className="flex flex-wrap items-center gap-1.5 mt-2">
             <span className="text-[11px] text-slate-400 mr-1">Insert variable:</span>
-            {['{{name}}', '{{company}}', '{{phone}}', '{{email}}'].map((tag) => (
+            {['{{name}}', '{{phone}}', '{{email}}'].map((tag) => (
               <button
                 key={tag}
                 type="button"
@@ -256,38 +291,57 @@ export default function ComposePage({ notify }) {
           </div>
         </div>
 
-        {/* Image URL + Thumbnail Preview */}
-        <div>
-          <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-            Post Image URL (Optional — for Image Post / Template Header)
-          </label>
-          <div className="relative">
-            <ImageIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="url"
-              value={mediaUrl}
-              onChange={(e) => {
-                setImageError(false);
-                setMediaUrl(e.target.value);
-              }}
-              placeholder="https://example.com/offer-banner.jpg"
-              className="w-full pl-10 pr-9 py-2.5 text-sm border border-slate-200 rounded-xl bg-slate-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
-            />
-            {mediaUrl && (
-              <button
-                type="button"
-                onClick={() => {
-                  setMediaUrl('');
+        {/* Image URL + Thumbnail Preview (WhatsApp modes only) */}
+        {mode !== 'sms' && (
+          <div className="space-y-2">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <label className="text-xs font-semibold text-slate-700">
+                Post Image (Upload from PC or Paste URL)
+              </label>
+              <label className="inline-flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold bg-emerald-50 hover:bg-emerald-100 text-emerald-700 border border-emerald-200 cursor-pointer">
+                {uploadingImage ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <Upload className="w-3.5 h-3.5" />
+                )}
+                {uploadingImage ? 'Uploading...' : 'Choose Image from PC'}
+                <input
+                  type="file"
+                  accept="image/*"
+                  className="hidden"
+                  disabled={uploadingImage}
+                  onChange={handleImageUpload}
+                />
+              </label>
+            </div>
+            <div className="relative">
+              <ImageIcon className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="url"
+                value={mediaUrl}
+                onChange={(e) => {
                   setImageError(false);
+                  setMediaUrl(e.target.value);
                 }}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
-                title="Clear image"
-              >
-                <XCircle className="w-4 h-4" />
-              </button>
-            )}
+                placeholder="https://example.com/offer-banner.jpg"
+                className="w-full pl-10 pr-9 py-2.5 text-sm border border-slate-200 rounded-xl bg-slate-50/40 focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500 transition"
+              />
+              {mediaUrl && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMediaUrl('');
+                    setImageError(false);
+                  }}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600"
+                  title="Clear image"
+                >
+                  <XCircle className="w-4 h-4" />
+                </button>
+              )}
+            </div>
           </div>
-        </div>
+        )}
 
         {/* Footer Action Bar */}
         <div className="pt-4 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
@@ -341,7 +395,7 @@ export default function ComposePage({ notify }) {
                 WA
               </div>
               <div className="leading-tight">
-                <p className="text-xs font-semibold">Your Business</p>
+                <p className="text-xs font-semibold">{businessName}</p>
                 <p className="text-[10px] text-emerald-200">Official Business Account</p>
               </div>
             </div>
