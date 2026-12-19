@@ -1,0 +1,72 @@
+services:
+  mysql:
+    image: mysql:8.0
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: admin
+      MYSQL_ROOT_PASSWORD: secret
+    ports:
+      - "3307:3306"
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD", "mysqladmin", "ping", "-h", "localhost", "-psecret"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+
+  backend:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    environment:
+      APP_NAME: "WA Client Admin"
+      APP_ENV: production
+      APP_KEY: "base64:W4z2c8mQ9pL1kR7xN3vB6yT0jH5fD2sA8uE4wP9qM1c="
+      APP_DEBUG: "false"
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: admin
+      DB_USERNAME: root
+      DB_PASSWORD: secret
+      QUEUE_CONNECTION: database
+      FRONTEND_URL: "http://localhost"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  queue:
+    build:
+      context: ./backend
+    restart: unless-stopped
+    command: ["php", "artisan", "queue:work", "--tries=2", "--sleep=3"]
+    environment:
+      APP_NAME: "WA Client Admin"
+      APP_ENV: production
+      APP_KEY: "base64:W4z2c8mQ9pL1kR7xN3vB6yT0jH5fD2sA8uE4wP9qM1c="
+      APP_DEBUG: "false"
+      DB_CONNECTION: mysql
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_DATABASE: admin
+      DB_USERNAME: root
+      DB_PASSWORD: secret
+      QUEUE_CONNECTION: database
+    depends_on:
+      backend:
+        condition: service_started
+
+  frontend:
+    build:
+      context: ./frontend
+    restart: unless-stopped
+    ports:
+      - "80:80"
+    depends_on:
+      - backend
+
+volumes:
+  mysql_data:
