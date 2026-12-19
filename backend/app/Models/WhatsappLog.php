@@ -1,0 +1,27 @@
+<?php
+
+namespace App\Models;
+
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Database\Eloquent\Relations\BelongsTo;
+
+class WhatsappLog extends Model
+{
+    protected $fillable = [
+        'client_id',
+        'client_name',
+        'phone',
+        'message_type',
+        'message',
+        'media_url',
+        'provider',
+        'status',
+        'response_payload',
+        'error_message',
+    ];
+
+    public function client(): BelongsTo
+    {
+        return $this->belongsTo(Client::class);
+    }
+}

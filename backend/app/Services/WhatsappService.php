@@ -1,0 +1,242 @@
+<?php
+
+namespace App\Services;
+
+use App\Models\Client;
+use App\Models\WhatsappLog;
+use App\Models\WhatsappSetting;
+use Illuminate\Support\Facades\Http;
+use Throwable;
+
+class WhatsappService
+{
+    public function normalizePhone(string $phone, string $defaultCountryCode = '91'): string
+    {
+        $digits = preg_replace('/\D+/', '', $phone) ?? '';
+
+        if (str_starts_with($digits, '0')) {
+            $digits = ltrim($digits, '0');
+        }
+
+        // Prepend default country code for local 10-digit numbers
+        if (strlen($digits) === 10 && $defaultCountryCode !== '') {
+            $digits = preg_replace('/\D+/', '', $defaultCountryCode) . $digits;
+        }
+
+        return $digits;
+    }
+
+    public function renderTemplate(string $template, Client $client): string
+    {
+        return str_replace(
+            ['{{name}}', '{{company}}', '{{phone}}', '{{email}}'],
+            [$client->name, $client->company ?? '', $client->phone, $client->email ?? ''],
+            $template
+        );
+    }
+
+    public function sendToClient(
+        Client $client,
+        string $rawMessage,
+        ?string $mediaUrl = null,
+        ?string $templateName = null,
+        ?string $templateLang = null
+    ): WhatsappLog {
+        $settings = WhatsappSetting::current();
+        $phone = $this->normalizePhone($client->phone, $settings->default_country_code ?? '91');
+        $message = $this->renderTemplate($rawMessage, $client);
+        $mediaUrl = $mediaUrl ? trim($mediaUrl) : null;
+        $templateName = $templateName ? trim($templateName) : null;
+        $templateLang = $templateLang ? trim($templateLang) : ($settings->default_template_lang ?: 'en_US');
+
+        $type = $templateName ? 'template' : ($mediaUrl ? 'image' : 'text');
+
+        $logData = [
+            'client_id' => $client->id,
+            'client_name' => $client->name,
+            'phone' => $phone,
+            'message_type' => $type,
+            'message' => $templateName ? "[Template: {$templateName}] {$message}" : $message,
+            'media_url' => $mediaUrl,
+            'provider' => $settings->provider,
+        ];
+
+        if ($settings->provider === 'test') {
+            return WhatsappLog::create([
+                ...$logData,
+                'status' => 'simulated',
+                'response_payload' => json_encode([
+                    'simulated' => true,
+                    'to' => $phone,
+                    'type' => $type,
+                    'template' => $templateName,
+                    'note' => 'Test Mode active. Switch to Meta Cloud API or Custom Client API in Settings for live delivery.',
+                ]),
+            ]);
+        }
+
+        try {
+            if ($settings->provider === 'meta_cloud') {
+                return $this->sendViaMetaCloud(
+                    $settings,
+                    $client,
+                    $phone,
+                    $message,
+                    $mediaUrl,
+                    $type,
+                    $templateName,
+                    $templateLang,
+                    $logData
+                );
+            }
+
+            if ($settings->provider === 'custom') {
+                return $this->sendViaCustomApi($settings, $phone, $message, $mediaUrl, $type, $logData);
+            }
+
+            return WhatsappLog::create([
+                ...$logData,
+                'status' => 'failed',
+                'error_message' => "Unsupported provider: {$settings->provider}",
+            ]);
+        } catch (Throwable $e) {
+            return WhatsappLog::create([
+                ...$logData,
+                'status' => 'failed',
+                'error_message' => $e->getMessage(),
+            ]);
+        }
+    }
+
+    private function sendViaMetaCloud(
+        WhatsappSetting $settings,
+        Client $client,
+        string $phone,
+        string $message,
+        ?string $mediaUrl,
+        string $type,
+        ?string $templateName,
+        string $templateLang,
+        array $logData
+    ): WhatsappLog {
+        if (empty($settings->phone_number_id) || empty($settings->access_token)) {
+            return WhatsappLog::create([
+                ...$logData,
+                'status' => 'failed',
+                'error_message' => 'Meta Cloud API requires Phone Number ID and Access Token in WhatsApp Settings.',
+            ]);
+        }
+
+        $baseUrl = rtrim($settings->api_url ?: 'https://graph.facebook.com/v21.0', '/');
+        $endpoint = "{$baseUrl}/{$settings->phone_number_id}/messages";
+
+        $payload = [
+            'messaging_product' => 'whatsapp',
+            'recipient_type' => 'individual',
+            'to' => $phone,
+            'type' => $type,
+        ];
+
+        if ($type === 'template' && $templateName) {
+            $components = [];
+            if ($mediaUrl) {
+                $components[] = [
+                    'type' => 'header',
+                    'parameters' => [
+                        ['type' => 'image', 'image' => ['link' => $mediaUrl]],
+                    ],
+                ];
+            }
+            // Pass client name as {{1}} body parameter when custom body text is provided
+            if ($message !== '' && $templateName !== 'hello_world') {
+                $components[] = [
+                    'type' => 'body',
+                    'parameters' => [
+                        ['type' => 'text', 'text' => $client->name],
+                    ],
+                ];
+            }
+
+            $payload['template'] = [
+                'name' => $templateName,
+                'language' => ['code' => $templateLang],
+                ...($components ? ['components' => $components] : []),
+            ];
+        } elseif ($type === 'image' && $mediaUrl) {
+            $payload['image'] = [
+                'link' => $mediaUrl,
+                'caption' => $message,
+            ];
+        } else {
+            $payload['text'] = [
+                'preview_url' => true,
+                'body' => $message,
+            ];
+        }
+
+        $response = Http::withToken($settings->access_token)
+            ->acceptJson()
+            ->timeout(20)
+            ->post($endpoint, $payload);
+
+        if ($response->successful()) {
+            return WhatsappLog::create([
+                ...$logData,
+                'status' => 'sent',
+                'response_payload' => $response->body(),
+            ]);
+        }
+
+        return WhatsappLog::create([
+            ...$logData,
+            'status' => 'failed',
+            'response_payload' => $response->body(),
+            'error_message' => $response->json('error.message') ?? "HTTP {$response->status()}",
+        ]);
+    }
+
+    private function sendViaCustomApi(
+        WhatsappSetting $settings,
+        string $phone,
+        string $message,
+        ?string $mediaUrl,
+        string $type,
+        array $logData
+    ): WhatsappLog {
+        if (empty($settings->api_url)) {
+            return WhatsappLog::create([
+                ...$logData,
+                'status' => 'failed',
+                'error_message' => 'Custom Client API requires an API URL in WhatsApp Settings.',
+            ]);
+        }
+
+        $request = Http::acceptJson()->timeout(20);
+        if (! empty($settings->access_token)) {
+            $request = $request->withToken($settings->access_token);
+        }
+
+        $response = $request->post($settings->api_url, [
+            'phone' => $phone,
+            'to' => $phone,
+            'type' => $type,
+            'message' => $message,
+            'media_url' => $mediaUrl,
+        ]);
+
+        if ($response->successful()) {
+            return WhatsappLog::create([
+                ...$logData,
+                'status' => 'sent',
+                'response_payload' => $response->body(),
+            ]);
+        }
+
+        return WhatsappLog::create([
+            ...$logData,
+            'status' => 'failed',
+            'response_payload' => $response->body(),
+            'error_message' => $response->json('message') ?? "HTTP {$response->status()}",
+        ]);
+    }
+}
