@@ -6,7 +6,7 @@ const api = axios.create({
     'Content-Type': 'application/json',
     Accept: 'application/json',
   },
-  withCredentials: true,
+  withCredentials: false,
 });
 
 // Attach Bearer token automatically if stored in localStorage
