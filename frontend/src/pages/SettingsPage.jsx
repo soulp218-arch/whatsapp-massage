@@ -283,22 +283,27 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
             >
               <option value="test">Test Mode (Simulated - No API Key Needed)</option>
               <option value="meta_cloud">Meta WhatsApp Cloud API (Official)</option>
+              <option value="msg91">MSG91 WhatsApp API</option>
               <option value="custom">Custom Client API (REST Endpoint)</option>
             </select>
           </div>
 
           {form.provider !== 'test' && (
             <div className="space-y-4 p-4 rounded-xl bg-slate-50 border border-slate-200">
-              {form.provider === 'meta_cloud' && (
+              {(form.provider === 'meta_cloud' || form.provider === 'msg91') && (
                 <>
                   <div>
                     <label className="block text-xs font-medium text-slate-600 mb-1">
-                      Meta Phone Number ID *
+                      {form.provider === 'msg91'
+                        ? 'MSG91 Integrated WhatsApp Number *'
+                        : 'Meta Phone Number ID *'}
                     </label>
                     <input
                       value={form.phone_number_id}
                       onChange={(e) => setForm({ ...form, phone_number_id: e.target.value })}
-                      placeholder="e.g. 123456789012345"
+                      placeholder={
+                        form.provider === 'msg91' ? 'e.g. 15559512883' : 'e.g. 123456789012345'
+                      }
                       className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white"
                     />
                   </div>
@@ -306,7 +311,9 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <div>
                       <label className="block text-xs font-medium text-slate-600 mb-1">
-                        Default Meta Template Name (for 1-Click)
+                        {form.provider === 'msg91'
+                          ? 'Default MSG91 Template Name (Optional)'
+                          : 'Default Meta Template Name (for 1-Click)'}
                       </label>
                       <input
                         value={form.default_template_name}
@@ -338,7 +345,9 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
                 <label className="block text-xs font-medium text-slate-600 mb-1">
                   {form.provider === 'meta_cloud'
                     ? 'API Base URL (Optional, default: https://graph.facebook.com/v21.0)'
-                    : 'Custom Client API Endpoint URL *'}
+                    : form.provider === 'msg91'
+                      ? 'MSG91 WhatsApp API URL (Optional, default: https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/)'
+                      : 'Custom Client API Endpoint URL *'}
                 </label>
                 <input
                   type="url"
@@ -347,7 +356,9 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
                   placeholder={
                     form.provider === 'meta_cloud'
                       ? 'https://graph.facebook.com/v21.0'
-                      : 'https://your-whatsapp-api.com/send-message'
+                      : form.provider === 'msg91'
+                        ? 'https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/'
+                        : 'https://your-whatsapp-api.com/send-message'
                   }
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white"
                 />
@@ -355,7 +366,8 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
 
               <div>
                 <label className="block text-xs font-medium text-slate-600 mb-1">
-                  Access Token / API Key {hasToken && '(Already saved — leave blank to keep)'}
+                  {form.provider === 'msg91' ? 'MSG91 Authkey' : 'Access Token / API Key'}{' '}
+                  {hasToken && '(Already saved — leave blank to keep)'}
                 </label>
                 <input
                   type="password"
@@ -439,6 +451,7 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
             >
               <option value="test">Test Mode (Simulated - No SMS Key Needed)</option>
               <option value="fast2sms">Fast2SMS (India)</option>
+              <option value="msg91">MSG91 (India)</option>
               <option value="twilio">Twilio SMS</option>
               <option value="custom_sms">Custom SMS REST API</option>
               <option value="disabled">Disabled</option>
@@ -451,7 +464,9 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
                 <label className="block text-xs font-medium text-slate-600 mb-1">
                   {form.sms_provider === 'fast2sms'
                     ? 'Fast2SMS API URL (Optional, default: https://www.fast2sms.com/dev/bulkV2)'
-                    : 'SMS API Endpoint URL *'}
+                    : form.sms_provider === 'msg91'
+                      ? 'MSG91 API URL (Optional, default: https://control.msg91.com/api/v5/flow)'
+                      : 'SMS API Endpoint URL *'}
                 </label>
                 <input
                   type="url"
@@ -460,7 +475,9 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
                   placeholder={
                     form.sms_provider === 'twilio'
                       ? 'https://api.twilio.com/2010-04-01/Accounts/YOUR_SID/Messages.json'
-                      : 'https://your-sms-provider.com/send'
+                      : form.sms_provider === 'msg91'
+                        ? 'https://control.msg91.com/api/v5/flow'
+                        : 'https://your-sms-provider.com/send'
                   }
                   className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white"
                 />
@@ -482,12 +499,18 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
                 </div>
                 <div>
                   <label className="block text-xs font-medium text-slate-600 mb-1">
-                    Sender ID / From Number
+                    {form.sms_provider === 'msg91'
+                      ? 'Flow Template ID (v5) / Sender ID (v2)'
+                      : 'Sender ID / From Number'}
                   </label>
                   <input
                     value={form.sms_sender_id}
                     onChange={(e) => setForm({ ...form, sms_sender_id: e.target.value })}
-                    placeholder="e.g. +1234567890 or FSTSMS"
+                    placeholder={
+                      form.sms_provider === 'msg91'
+                        ? 'e.g. 64f1a2b3c4d5e6f7a8b9c0d1 (or Sender ID)'
+                        : 'e.g. +1234567890 or FSTSMS'
+                    }
                     className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white"
                   />
                 </div>

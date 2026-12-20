@@ -69,6 +69,10 @@ class SmsService
                 return $this->sendViaTwilio($settings, $e164, $message, $logData);
             }
 
+            if ($provider === 'msg91') {
+                return $this->sendViaMsg91($settings, $e164, $digits, $countryCode, $client->name, $message, $logData);
+            }
+
             if ($provider === 'custom_sms') {
                 return $this->sendViaCustomSms($settings, $e164, $message, $logData);
             }
@@ -162,6 +166,99 @@ class SmsService
             ]);
 
         if ($response->successful()) {
+            return WhatsappLog::create([
+                ...$logData,
+                'status' => 'sent',
+                'response_payload' => $response->body(),
+            ]);
+        }
+
+        return WhatsappLog::create([
+            ...$logData,
+            'status' => 'failed',
+            'response_payload' => $response->body(),
+            'error_message' => $response->json('message') ?? "HTTP {$response->status()}",
+        ]);
+    }
+
+    private function sendViaMsg91(
+        WhatsappSetting $settings,
+        string $e164,
+        string $digits,
+        string $countryCode,
+        string $clientName,
+        string $message,
+        array $logData
+    ): WhatsappLog {
+        if (empty($settings->sms_api_key)) {
+            return WhatsappLog::create([
+                ...$logData,
+                'status' => 'failed',
+                'error_message' => 'MSG91 requires an Authkey in API Settings.',
+            ]);
+        }
+
+        $url = trim((string) $settings->sms_api_url) ?: 'https://control.msg91.com/api/v5/flow';
+        $localNumber = strlen($digits) > 10 ? substr($digits, -10) : $digits;
+        $country = $countryCode !== '' ? $countryCode : '91';
+
+        if (str_contains($url, 'sendhttp.php')) {
+            $response = Http::timeout(20)->get($url, [
+                'authkey' => $settings->sms_api_key,
+                'mobiles' => $e164,
+                'message' => $message,
+                'sender' => $settings->sms_sender_id ?: 'MSGIND',
+                'route' => '4',
+                'country' => $country,
+            ]);
+        } elseif (str_contains($url, 'v2/sendsms')) {
+            $response = Http::withHeaders([
+                'authkey' => $settings->sms_api_key,
+            ])
+                ->acceptJson()
+                ->timeout(20)
+                ->post($url, [
+                    'sender' => $settings->sms_sender_id ?: 'MSGIND',
+                    'route' => '4',
+                    'country' => $country,
+                    'sms' => [
+                        [
+                            'message' => $message,
+                            'to' => [$localNumber],
+                        ],
+                    ],
+                ]);
+        } else {
+            if (empty($settings->sms_sender_id)) {
+                return WhatsappLog::create([
+                    ...$logData,
+                    'status' => 'failed',
+                    'error_message' => 'MSG91 Flow API v5 requires your Flow Template ID in the Sender ID / Template ID field.',
+                ]);
+            }
+
+            $response = Http::withHeaders([
+                'authkey' => $settings->sms_api_key,
+            ])
+                ->acceptJson()
+                ->timeout(20)
+                ->post($url, [
+                    'template_id' => $settings->sms_sender_id,
+                    'short_url' => '0',
+                    'recipients' => [
+                        [
+                            'mobiles' => $e164,
+                            'message' => $message,
+                            'var1' => $message,
+                            'name' => $clientName,
+                        ],
+                    ],
+                ]);
+        }
+
+        $isMsg91Error = strtolower((string) $response->json('type')) === 'error';
+
+        if ($response->successful() && ! $isMsg91Error) {
             return WhatsappLog::create([
                 ...$logData,
                 'status' => 'sent',

@@ -184,7 +184,7 @@ class WhatsappController extends Controller
     public function updateSettings(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'provider' => ['required', Rule::in(['test', 'meta_cloud', 'custom'])],
+            'provider' => ['required', Rule::in(['test', 'meta_cloud', 'msg91', 'custom'])],
             'api_url' => ['nullable', 'url', 'max:500'],
             'phone_number_id' => ['nullable', 'string', 'max:100'],
             'access_token' => ['nullable', 'string', 'max:2000'],
@@ -193,7 +193,7 @@ class WhatsappController extends Controller
             'quick_media_url' => ['nullable', 'url', 'max:1000'],
             'default_template_name' => ['nullable', 'string', 'max:255'],
             'default_template_lang' => ['nullable', 'string', 'max:20'],
-            'sms_provider' => ['nullable', Rule::in(['disabled', 'test', 'fast2sms', 'twilio', 'custom_sms'])],
+            'sms_provider' => ['nullable', Rule::in(['disabled', 'test', 'fast2sms', 'twilio', 'msg91', 'custom_sms'])],
             'sms_api_url' => ['nullable', 'url', 'max:500'],
             'sms_api_key' => ['nullable', 'string', 'max:2000'],
             'sms_sender_id' => ['nullable', 'string', 'max:50'],

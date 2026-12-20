@@ -94,6 +94,18 @@ class WhatsappService
                     $templateLang,
                     $logData
                 );
+            } elseif ($settings->provider === 'msg91') {
+                $log = $this->sendViaMsg91WhatsApp(
+                    $settings,
+                    $client,
+                    $phone,
+                    $message,
+                    $mediaUrl,
+                    $type,
+                    $templateName,
+                    $templateLang,
+                    $logData
+                );
             } elseif ($settings->provider === 'custom') {
                 $log = $this->sendViaCustomApi($settings, $phone, $message, $mediaUrl, $type, $logData);
             } else {
@@ -248,6 +260,116 @@ class WhatsappService
             'status' => 'failed',
             'response_payload' => $response->body(),
             'error_message' => $response->json('message') ?? "HTTP {$response->status()}",
+        ]);
+    }
+
+    private function sendViaMsg91WhatsApp(
+        WhatsappSetting $settings,
+        Client $client,
+        string $phone,
+        string $message,
+        ?string $mediaUrl,
+        string $type,
+        ?string $templateName,
+        string $templateLang,
+        array $logData
+    ): WhatsappLog {
+        if (empty($settings->phone_number_id) || empty($settings->access_token)) {
+            return WhatsappLog::create([
+                ...$logData,
+                'status' => 'failed',
+                'error_message' => 'MSG91 WhatsApp requires Integrated Number and Authkey in API Settings.',
+            ]);
+        }
+
+        $endpoint = trim((string) $settings->api_url)
+            ?: 'https://api.msg91.com/api/v5/whatsapp/whatsapp-outbound-message/';
+
+        if ($type === 'template' && $templateName) {
+            $components = [];
+            if ($mediaUrl) {
+                $components['header_1'] = [
+                    'type' => 'image',
+                    'value' => $mediaUrl,
+                ];
+            }
+            if ($message !== '' && $templateName !== 'hello_world') {
+                $components['body_1'] = [
+                    'type' => 'text',
+                    'value' => $client->name,
+                ];
+            }
+
+            $payload = [
+                'integrated_number' => $settings->phone_number_id,
+                'content_type' => 'template',
+                'payload' => [
+                    'messaging_product' => 'whatsapp',
+                    'type' => 'template',
+                    'template' => [
+                        'name' => $templateName,
+                        'language' => [
+                            'code' => $templateLang,
+                            'policy' => 'deterministic',
+                        ],
+                        'to_and_components' => [
+                            [
+                                'to' => [$phone],
+                                'components' => $components,
+                            ],
+                        ],
+                    ],
+                ],
+            ];
+        } elseif ($type === 'image' && $mediaUrl) {
+            $payload = [
+                'integrated_number' => $settings->phone_number_id,
+                'recipient_number' => $phone,
+                'to' => $phone,
+                'content_type' => 'image',
+                'attachment_url' => $mediaUrl,
+                'caption' => $message,
+            ];
+        } else {
+            $payload = [
+                'integrated_number' => $settings->phone_number_id,
+                'recipient_number' => $phone,
+                'to' => $phone,
+                'content_type' => 'text',
+                'text' => $message,
+            ];
+        }
+
+        $response = Http::withHeaders([
+            'authkey' => $settings->access_token,
+        ])
+            ->acceptJson()
+            ->timeout(20)
+            ->post($endpoint, $payload);
+
+        $isMsg91Error = strtolower((string) $response->json('status')) === 'fail'
+            || strtolower((string) $response->json('type')) === 'error';
+
+        if ($response->successful() && ! $isMsg91Error) {
+            return WhatsappLog::create([
+                ...$logData,
+                'status' => 'sent',
+                'response_payload' => $response->body(),
+            ]);
+        }
+
+        $errorsField = $response->json('errors');
+        $errorMessage = is_string($errorsField)
+            ? $errorsField
+            : ($response->json('errors.0.message')
+                ?? $response->json('message')
+                ?? "HTTP {$response->status()}");
+
+        return WhatsappLog::create([
+            ...$logData,
+            'status' => 'failed',
+            'response_payload' => $response->body(),
+            'error_message' => $errorMessage,
         ]);
     }
 }
