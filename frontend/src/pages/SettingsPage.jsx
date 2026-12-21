@@ -10,6 +10,7 @@ import {
   X,
   Loader2,
   ShieldCheck,
+  CreditCard,
 } from 'lucide-react';
 import api from '../api/axios';
 
@@ -34,11 +35,15 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
     sms_api_key: '',
     sms_sender_id: '',
     sms_auto_fallback: false,
+    razorpay_key_id: '',
+    razorpay_key_secret: '',
   });
   const [isMetaConnected, setIsMetaConnected] = useState(false);
   const [hasToken, setHasToken] = useState(false);
   const [hasSmsKey, setHasSmsKey] = useState(false);
+  const [hasRazorpaySecret, setHasRazorpaySecret] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [activeTab, setActiveTab] = useState('whatsapp'); // 'whatsapp' | 'sms' | 'razorpay'
 
   // Meta Embedded Signup Modal
   const [connectModalOpen, setConnectModalOpen] = useState(false);
@@ -58,6 +63,7 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
     setIsMetaConnected(Boolean(d.is_meta_connected));
     setHasToken(Boolean(d.has_token));
     setHasSmsKey(Boolean(d.has_sms_key));
+    setHasRazorpaySecret(Boolean(d.has_razorpay_secret));
     setForm({
       provider: d.provider || 'test',
       api_url: d.api_url || '',
@@ -78,6 +84,8 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
       sms_api_key: '',
       sms_sender_id: d.sms_sender_id || '',
       sms_auto_fallback: Boolean(d.sms_auto_fallback),
+      razorpay_key_id: d.razorpay_key_id || '',
+      razorpay_key_secret: '',
     });
     setConnectForm((prev) => ({
       ...prev,
@@ -191,9 +199,63 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
   };
 
   return (
-    <div className="max-w-3xl space-y-5">
-      {/* WhatsApp Business API Setup (Meta Embedded Signup) */}
-      <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
+    <div className="w-full space-y-5">
+      {/* Page Header & Tabs */}
+      <div className="bg-white rounded-2xl border border-slate-200/80 p-5 flex flex-wrap items-center justify-between gap-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+        <div>
+          <h2 className="text-base font-bold text-slate-900">Master API Settings</h2>
+          <p className="text-xs text-slate-500 mt-0.5">
+            Configure your WhatsApp Business API, Normal SMS fallback, and Razorpay gateway.
+          </p>
+        </div>
+
+        <div className="inline-flex rounded-xl bg-slate-100 p-1">
+          <button
+            type="button"
+            onClick={() => setActiveTab('whatsapp')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              activeTab === 'whatsapp'
+                ? 'bg-white text-emerald-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <MessageSquare className="w-3.5 h-3.5" />
+            WhatsApp API
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('sms')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              activeTab === 'sms'
+                ? 'bg-white text-sky-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Smartphone className="w-3.5 h-3.5" />
+            Normal SMS
+          </button>
+          <button
+            type="button"
+            onClick={() => setActiveTab('razorpay')}
+            className={`inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg text-xs font-semibold transition cursor-pointer ${
+              activeTab === 'razorpay'
+                ? 'bg-white text-indigo-700 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <CreditCard className="w-3.5 h-3.5" />
+            Razorpay Gateway
+          </button>
+        </div>
+      </div>
+
+      {/* Main Settings Form */}
+      <form onSubmit={handleSubmit} className="space-y-5">
+        {/* Tab 1: WhatsApp API Setup + Config */}
+        {activeTab === 'whatsapp' && (
+          <>
+          {/* WhatsApp Business API Setup (Meta Embedded Signup) */}
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-6 shadow-[0_1px_2px_rgba(15,23,42,0.03)] space-y-4">
         <div>
           <h2 className="text-base font-bold text-slate-900">WhatsApp Business API Setup</h2>
           <p className="text-xs text-slate-500 mt-0.5">
@@ -255,8 +317,6 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
         </div>
       </div>
 
-      {/* Main Settings Form */}
-      <form onSubmit={handleSubmit} className="space-y-5">
         {/* WhatsApp API Card */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center gap-2.5">
@@ -423,9 +483,23 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
               will send this message.
             </p>
           </div>
-        </div>
 
-        {/* Normal SMS / Fallback Card */}
+          <div className="flex justify-end pt-2">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-60"
+            >
+              <Save className="w-4 h-4" />
+              {saving ? 'Saving...' : 'Save WhatsApp Settings'}
+            </button>
+          </div>
+        </div>
+        </>
+        )}
+
+        {/* Tab 2: Normal SMS / Fallback Card */}
+        {activeTab === 'sms' && (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <div className="flex items-center gap-2.5">
             <div className="p-2 rounded-xl bg-sky-50 text-sky-600">
@@ -535,10 +609,66 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
               className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-60"
             >
               <Save className="w-4 h-4" />
-              {saving ? 'Saving...' : 'Save All Settings'}
+              {saving ? 'Saving...' : 'Save SMS Settings'}
             </button>
           </div>
         </div>
+        )}
+
+        {/* Tab 3: Razorpay Payment Gateway Card */}
+        {activeTab === 'razorpay' && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 rounded-xl bg-indigo-50 text-indigo-600">
+              <CreditCard className="w-4 h-4" />
+            </div>
+            <div>
+              <h3 className="font-semibold text-slate-900">Razorpay Payment Gateway</h3>
+              <p className="text-xs text-slate-500">
+                Add your Razorpay Key ID and Secret for live customer plan upgrades. Leave blank
+                to use Sandbox Demo Checkout.
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Razorpay Key ID
+              </label>
+              <input
+                value={form.razorpay_key_id}
+                onChange={(e) => setForm({ ...form, razorpay_key_id: e.target.value })}
+                placeholder="rzp_test_... or rzp_live_..."
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-medium text-slate-600 mb-1">
+                Razorpay Key Secret {hasRazorpaySecret && '(Saved — leave blank to keep)'}
+              </label>
+              <input
+                type="password"
+                value={form.razorpay_key_secret}
+                onChange={(e) => setForm({ ...form, razorpay_key_secret: e.target.value })}
+                placeholder={hasRazorpaySecret ? '••••••••••••••••' : 'Paste Razorpay Key Secret'}
+                className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl"
+              />
+            </div>
+          </div>
+
+          <div className="flex justify-end pt-2">
+            <button
+              type="submit"
+              disabled={saving}
+              className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-medium rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-60"
+            >
+              <Save className="w-4 h-4" />
+              {saving ? 'Saving...' : 'Save Razorpay Settings'}
+            </button>
+          </div>
+        </div>
+        )}
       </form>
 
       {/* Meta Embedded Signup Modal */}

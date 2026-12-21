@@ -4,15 +4,23 @@ import { CheckCircle2, AlertCircle, X } from 'lucide-react';
 import api from './api/axios';
 import Layout from './components/Layout';
 import LoginPage from './pages/LoginPage';
+import RegisterPage from './pages/RegisterPage';
 import DashboardPage from './pages/DashboardPage';
 import ClientsPage from './pages/ClientsPage';
 import ComposePage from './pages/ComposePage';
 import TemplatesPage from './pages/TemplatesPage';
 import LogsPage from './pages/LogsPage';
+import PlansPage from './pages/PlansPage';
 import SettingsPage from './pages/SettingsPage';
+import AdminDashboardPage from './pages/AdminDashboardPage';
+import AdminUsersPage from './pages/AdminUsersPage';
+import AdminPlansPage from './pages/AdminPlansPage';
+import AdminLogsPage from './pages/AdminLogsPage';
 
 export default function App() {
   const [user, setUser] = useState(null);
+  const [subscription, setSubscription] = useState(null);
+  const [viewMode, setViewMode] = useState('customer'); // 'admin' | 'customer'
   const [authChecking, setAuthChecking] = useState(true);
   const [provider, setProvider] = useState('test');
   const [toast, setToast] = useState(null);
@@ -27,8 +35,14 @@ export default function App() {
     api
       .get('/auth/me')
       .then((res) => {
-        setUser(res.data.user);
-        return api.get('/whatsapp/settings');
+        const loggedUser = res.data.user;
+        setUser(loggedUser);
+        setSubscription(res.data.subscription || null);
+        setViewMode(loggedUser?.role === 'super_admin' ? 'admin' : 'customer');
+        if (loggedUser?.role === 'super_admin') {
+          return api.get('/whatsapp/settings');
+        }
+        return null;
       })
       .then((res) => {
         if (res?.data?.data?.provider) {
@@ -38,16 +52,21 @@ export default function App() {
       .catch(() => {
         localStorage.removeItem('token');
         setUser(null);
+        setSubscription(null);
       })
       .finally(() => setAuthChecking(false));
   }, []);
 
-  const handleLoginSuccess = (loggedInUser) => {
+  const handleLoginSuccess = (loggedInUser, sub) => {
     setUser(loggedInUser);
-    api
-      .get('/whatsapp/settings')
-      .then((res) => setProvider(res.data?.data?.provider || 'test'))
-      .catch(() => {});
+    setSubscription(sub || null);
+    setViewMode(loggedInUser?.role === 'super_admin' ? 'admin' : 'customer');
+    if (loggedInUser?.role === 'super_admin') {
+      api
+        .get('/whatsapp/settings')
+        .then((res) => setProvider(res.data?.data?.provider || 'test'))
+        .catch(() => {});
+    }
   };
 
   const handleLogout = async () => {
@@ -58,6 +77,8 @@ export default function App() {
     } finally {
       localStorage.removeItem('token');
       setUser(null);
+      setSubscription(null);
+      setViewMode('customer');
     }
   };
 
@@ -65,16 +86,19 @@ export default function App() {
     setToast({ type, message });
     setTimeout(() => {
       setToast((current) => (current?.message === message ? null : current));
-    }, 4000);
+    }, 4500);
   };
 
   if (authChecking) {
     return (
-      <div className="min-h-screen bg-slate-50 flex items-center justify-center text-sm text-slate-500">
+      <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center text-sm text-slate-500">
         Checking session...
       </div>
     );
   }
+
+  const isSuperAdmin = user?.role === 'super_admin';
+  const defaultHome = isSuperAdmin && viewMode === 'admin' ? '/admin' : '/';
 
   return (
     <>
@@ -104,31 +128,100 @@ export default function App() {
         <Route
           path="/login"
           element={
-            user ? <Navigate to="/" replace /> : <LoginPage onLoginSuccess={handleLoginSuccess} />
+            user ? (
+              <Navigate to={defaultHome} replace />
+            ) : (
+              <LoginPage onLoginSuccess={handleLoginSuccess} />
+            )
+          }
+        />
+        <Route
+          path="/register"
+          element={
+            user ? (
+              <Navigate to={defaultHome} replace />
+            ) : (
+              <RegisterPage onLoginSuccess={handleLoginSuccess} />
+            )
           }
         />
 
         <Route
           element={
             user ? (
-              <Layout provider={provider} user={user} onLogout={handleLogout} />
+              <Layout
+                provider={provider}
+                user={user}
+                subscription={subscription}
+                viewMode={viewMode}
+                onToggleViewMode={setViewMode}
+                onLogout={handleLogout}
+              />
             ) : (
               <Navigate to="/login" replace />
             )
           }
         >
-          <Route path="/" element={<DashboardPage />} />
+          {/* Customer / Messaging Workspace Routes */}
+          <Route
+            path="/"
+            element={
+              isSuperAdmin && viewMode === 'admin' ? (
+                <Navigate to="/admin" replace />
+              ) : (
+                <DashboardPage user={user} />
+              )
+            }
+          />
           <Route path="/clients" element={<ClientsPage notify={notify} />} />
           <Route path="/compose" element={<ComposePage notify={notify} />} />
           <Route path="/templates" element={<TemplatesPage notify={notify} />} />
           <Route path="/logs" element={<LogsPage notify={notify} />} />
           <Route
+            path="/plans"
+            element={
+              <PlansPage
+                user={user}
+                notify={notify}
+                onSubscriptionUpdated={setSubscription}
+              />
+            }
+          />
+
+          {/* Super Admin Routes */}
+          <Route
+            path="/admin"
+            element={isSuperAdmin ? <AdminDashboardPage /> : <Navigate to="/" replace />}
+          />
+          <Route
+            path="/admin/users"
+            element={
+              isSuperAdmin ? <AdminUsersPage notify={notify} /> : <Navigate to="/" replace />
+            }
+          />
+          <Route
+            path="/admin/plans"
+            element={
+              isSuperAdmin ? <AdminPlansPage notify={notify} /> : <Navigate to="/" replace />
+            }
+          />
+          <Route
+            path="/admin/logs"
+            element={isSuperAdmin ? <AdminLogsPage /> : <Navigate to="/" replace />}
+          />
+          <Route
             path="/settings"
-            element={<SettingsPage notify={notify} onSettingsSaved={setProvider} />}
+            element={
+              isSuperAdmin ? (
+                <SettingsPage notify={notify} onSettingsSaved={setProvider} />
+              ) : (
+                <Navigate to="/" replace />
+              )
+            }
           />
         </Route>
 
-        <Route path="*" element={<Navigate to={user ? '/' : '/login'} replace />} />
+        <Route path="*" element={<Navigate to={user ? defaultHome : '/login'} replace />} />
       </Routes>
     </>
   );

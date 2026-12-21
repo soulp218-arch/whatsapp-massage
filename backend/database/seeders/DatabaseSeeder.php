@@ -3,10 +3,12 @@
 namespace Database\Seeders;
 
 use App\Models\Client;
+use App\Models\Plan;
 use App\Models\User;
 use App\Models\WhatsappLog;
 use App\Models\WhatsappSetting;
 use App\Models\WhatsappTemplate;
+use App\Services\QuotaService;
 use Illuminate\Database\Console\Seeds\WithoutModelEvents;
 use Illuminate\Database\Seeder;
 use Illuminate\Support\Carbon;
@@ -21,16 +23,116 @@ class DatabaseSeeder extends Seeder
      */
     public function run(): void
     {
-        // 1. Admin User
-        User::updateOrCreate(
+        // 1. Super Admin User
+        $admin = User::updateOrCreate(
             ['email' => 'admin@example.com'],
             [
-                'name' => 'Admin',
+                'name' => 'Super Admin',
+                'role' => 'super_admin',
                 'password' => Hash::make('admin123'),
             ]
         );
 
-        // 2. Default Settings
+        // 2. Default Plans (Free Trial + Basic + Standard + Premium)
+        $plansData = [
+            [
+                'name' => '7-Day Free Trial',
+                'slug' => 'free-trial',
+                'description' => 'Try WhatsApp & SMS campaigns risk-free for 7 days.',
+                'price_inr' => 0,
+                'yearly_price_inr' => 0,
+                'duration_days' => 7,
+                'total_credits' => 50,
+                'daily_limit' => 10,
+                'features' => [
+                    '50 Total Message Credits',
+                    '10 Messages / Day Limit',
+                    'Excel (.xlsx) Import & Export',
+                    '1-Click WhatsApp & SMS Send',
+                ],
+                'is_trial' => true,
+                'is_active' => true,
+                'sort_order' => 1,
+            ],
+            [
+                'name' => 'Basic Plan',
+                'slug' => 'basic-plan',
+                'description' => 'Ideal for small businesses & startups.',
+                'price_inr' => 1499,
+                'yearly_price_inr' => 14390,
+                'duration_days' => 30,
+                'total_credits' => 1000,
+                'daily_limit' => 200,
+                'features' => [
+                    '1,000 Message Credits / Month',
+                    '200 Messages / Day Limit',
+                    'Meta Approved Templates & Media Posts',
+                    'Excel Import/Export + Delivery Reports',
+                ],
+                'is_trial' => false,
+                'is_active' => true,
+                'sort_order' => 2,
+            ],
+            [
+                'name' => 'Standard Plan',
+                'slug' => 'standard-plan',
+                'description' => 'Best for growing teams & regular broadcasts.',
+                'price_inr' => 3999,
+                'yearly_price_inr' => 38390,
+                'duration_days' => 30,
+                'total_credits' => 4000,
+                'daily_limit' => 600,
+                'features' => [
+                    '4,000 Message Credits / Month',
+                    '600 Messages / Day Limit',
+                    '300+ Background Queue Broadcasts',
+                    'Normal SMS Auto-Fallback Support',
+                ],
+                'is_trial' => false,
+                'is_active' => true,
+                'sort_order' => 3,
+            ],
+            [
+                'name' => 'Premium Plan',
+                'slug' => 'premium-plan',
+                'description' => 'High-volume campaigns for agencies & enterprises.',
+                'price_inr' => 8999,
+                'yearly_price_inr' => 86390,
+                'duration_days' => 30,
+                'total_credits' => 12000,
+                'daily_limit' => 2000,
+                'features' => [
+                    '12,000 Message Credits / Month',
+                    '2,000 Messages / Day Limit',
+                    'Priority Background Queue',
+                    'Full WhatsApp + SMS + Template Suite',
+                ],
+                'is_trial' => false,
+                'is_active' => true,
+                'sort_order' => 4,
+            ],
+        ];
+
+        foreach ($plansData as $p) {
+            Plan::updateOrCreate(['slug' => $p['slug']], $p);
+        }
+
+        // 3. Demo Customer Account (with 7-Day Free Trial)
+        $customer = User::updateOrCreate(
+            ['email' => 'customer@example.com'],
+            [
+                'name' => 'Demo Customer',
+                'role' => 'customer',
+                'phone' => '919876543210',
+                'password' => Hash::make('customer123'),
+            ]
+        );
+
+        if (! $customer->activeSubscription()->exists()) {
+            app(QuotaService::class)->assignFreeTrial($customer);
+        }
+
+        // 4. Default Master Settings
         $settings = WhatsappSetting::current();
         $settings->update([
             'provider' => 'test',
@@ -43,7 +145,12 @@ class DatabaseSeeder extends Seeder
             'sms_auto_fallback' => true,
         ]);
 
-        // 3. Dummy Clients
+        // Backfill any unowned records to Super Admin
+        Client::whereNull('user_id')->update(['user_id' => $admin->id]);
+        WhatsappTemplate::whereNull('user_id')->update(['user_id' => $admin->id]);
+        WhatsappLog::whereNull('user_id')->update(['user_id' => $admin->id]);
+
+        // 5. Dummy Clients (for Super Admin & Demo Customer)
         $dummyClients = [
             ['name' => 'Rahul Sharma', 'phone' => '919876543210', 'email' => 'rahul@example.com', 'status' => 'active'],
             ['name' => 'Priya Verma', 'phone' => '919812345678', 'email' => 'priya@example.com', 'status' => 'active'],
@@ -61,10 +168,21 @@ class DatabaseSeeder extends Seeder
 
         $clients = [];
         foreach ($dummyClients as $row) {
-            $clients[] = Client::updateOrCreate(['phone' => $row['phone']], $row);
+            $clients[] = Client::updateOrCreate(
+                ['user_id' => $admin->id, 'phone' => $row['phone']],
+                [...$row, 'user_id' => $admin->id]
+            );
         }
 
-        // 4. Dummy WhatsApp Templates
+        // Seed 3 clients for Demo Customer too
+        foreach (array_slice($dummyClients, 0, 3) as $row) {
+            Client::updateOrCreate(
+                ['user_id' => $customer->id, 'phone' => $row['phone']],
+                [...$row, 'user_id' => $customer->id]
+            );
+        }
+
+        // 6. Dummy WhatsApp Templates
         $templates = [
             [
                 'name' => 'welcome_offer',
@@ -100,30 +218,16 @@ class DatabaseSeeder extends Seeder
                 ],
                 'status' => 'draft',
             ],
-            [
-                'name' => 'appointment_reminder',
-                'category' => 'UTILITY',
-                'language' => 'en_US',
-                'variable_type' => 'number',
-                'header_type' => 'none',
-                'header_text' => null,
-                'is_limited_offer' => false,
-                'offer_text' => null,
-                'body' => 'Hello {{1}}, this is a friendly reminder for your upcoming appointment tomorrow.',
-                'footer' => 'Acme Digital Studio',
-                'buttons' => [
-                    ['type' => 'QUICK_REPLY', 'text' => 'Confirm', 'value' => ''],
-                    ['type' => 'PHONE_NUMBER', 'text' => 'Call Support', 'value' => '+919876543210'],
-                ],
-                'status' => 'draft',
-            ],
         ];
 
         foreach ($templates as $tpl) {
-            WhatsappTemplate::updateOrCreate(['name' => $tpl['name']], $tpl);
+            WhatsappTemplate::updateOrCreate(
+                ['user_id' => $admin->id, 'name' => $tpl['name']],
+                [...$tpl, 'user_id' => $admin->id]
+            );
         }
 
-        // 5. Dummy Logs (last 7 days) — seed only if logs table is empty
+        // 7. Dummy Logs (last 7 days)
         if (WhatsappLog::count() === 0) {
             $sampleLogs = [
                 [0, 'whatsapp', 'sent', 6],
@@ -149,6 +253,7 @@ class DatabaseSeeder extends Seeder
                 $ts = Carbon::now()->subDays($daysAgo)->subMinutes(rand(5, 180));
 
                 $log = WhatsappLog::create([
+                    'user_id' => $admin->id,
                     'client_id' => $client->id,
                     'client_name' => $client->name,
                     'channel' => $channel,

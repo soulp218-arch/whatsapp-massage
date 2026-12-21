@@ -10,17 +10,30 @@ use Illuminate\Validation\Rule;
 
 class TemplateController extends Controller
 {
-    public function index(): JsonResponse
+    public function index(Request $request): JsonResponse
     {
+        $user = $request->user();
+        $query = WhatsappTemplate::latest();
+        if (! $user->isSuperAdmin()) {
+            $query->where('user_id', $user->id);
+        }
+
         return response()->json([
-            'data' => WhatsappTemplate::latest()->get(),
+            'data' => $query->get(),
         ]);
     }
 
     public function store(Request $request): JsonResponse
     {
+        $user = $request->user();
         $validated = $request->validate([
-            'name' => ['required', 'string', 'max:512', 'regex:/^[a-z0-9_]+$/', 'unique:whatsapp_templates,name'],
+            'name' => [
+                'required',
+                'string',
+                'max:512',
+                'regex:/^[a-z0-9_]+$/',
+                Rule::unique('whatsapp_templates', 'name')->where('user_id', $user->id),
+            ],
             'category' => ['required', Rule::in(['MARKETING', 'UTILITY', 'AUTHENTICATION'])],
             'language' => ['required', 'string', 'max:20'],
             'variable_type' => ['required', Rule::in(['number', 'name'])],
@@ -56,6 +69,7 @@ class TemplateController extends Controller
 
         $template = WhatsappTemplate::create([
             ...$validated,
+            'user_id' => $user->id,
             'is_limited_offer' => (bool) ($validated['is_limited_offer'] ?? false),
             'buttons' => $buttons,
             'status' => 'draft',
@@ -67,8 +81,13 @@ class TemplateController extends Controller
         ], 201);
     }
 
-    public function destroy(WhatsappTemplate $template): JsonResponse
+    public function destroy(Request $request, WhatsappTemplate $template): JsonResponse
     {
+        $user = $request->user();
+        if (! $user->isSuperAdmin() && $template->user_id !== $user->id) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
         $template->delete();
 
         return response()->json([

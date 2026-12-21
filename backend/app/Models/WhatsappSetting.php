@@ -26,11 +26,14 @@ class WhatsappSetting extends Model
         'sms_api_key',
         'sms_sender_id',
         'sms_auto_fallback',
+        'razorpay_key_id',
+        'razorpay_key_secret',
     ];
 
     protected $hidden = [
         'access_token',
         'sms_api_key',
+        'razorpay_key_secret',
     ];
 
     protected function casts(): array

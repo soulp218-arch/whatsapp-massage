@@ -10,12 +10,18 @@ import {
   Settings,
   ArrowRight,
   ChevronUp,
+  Zap,
+  CreditCard,
+  Clock,
+  FileCode2,
 } from 'lucide-react';
 import api from '../api/axios';
 
-export default function DashboardPage() {
+export default function DashboardPage({ user }) {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+
+  const isSuperAdmin = user?.role === 'super_admin';
 
   useEffect(() => {
     api
@@ -37,6 +43,7 @@ export default function DashboardPage() {
     );
   }
 
+  const sub = stats?.subscription;
   const totalClients = stats?.total_clients ?? 0;
   const activeClients = stats?.active_clients ?? 0;
   const inactiveClients = stats?.inactive_clients ?? 0;
@@ -47,16 +54,21 @@ export default function DashboardPage() {
   const successRate = stats?.success_rate ?? 100;
   const dailyTrend = stats?.daily_trend ?? [];
 
-  // Donut calculation (safe against 0 division -> never NaN)
   const radius = 34;
   const circumference = 2 * Math.PI * radius;
   const activeRatio = totalClients > 0 ? activeClients / totalClients : 0;
   const activeStroke = activeRatio * circumference;
 
-  const maxDaily = Math.max(
-    1,
-    ...dailyTrend.map((d) => (d.sent || 0) + (d.failed || 0))
-  );
+  const maxDaily = Math.max(1, ...dailyTrend.map((d) => (d.sent || 0) + (d.failed || 0)));
+
+  const creditPct =
+    sub && sub.total_credits > 0
+      ? Math.min(100, Math.round((sub.remaining_credits / sub.total_credits) * 100))
+      : 0;
+  const dailyPct =
+    sub && sub.daily_limit > 0
+      ? Math.min(100, Math.round((sub.today_sent / sub.daily_limit) * 100))
+      : 0;
 
   const kpis = [
     {
@@ -91,6 +103,70 @@ export default function DashboardPage() {
 
   return (
     <div className="space-y-5">
+      {/* Customer Plan & Quota Hero Banner (MSG91 / LeminAI style) */}
+      {!isSuperAdmin && sub && (
+        <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col lg:flex-row lg:items-center justify-between gap-5">
+          <div className="space-y-1.5">
+            <div className="flex items-center gap-2">
+              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                <Zap className="w-3 h-3" />
+                {sub.plan_name}
+              </span>
+              <span className="inline-flex items-center gap-1 text-xs text-slate-500">
+                <Clock className="w-3.5 h-3.5" />
+                {sub.days_left} days left
+              </span>
+            </div>
+            <h2 className="text-base font-bold text-slate-900">
+              {sub.remaining_credits} Message Credits Remaining
+            </h2>
+            <p className="text-xs text-slate-500">
+              Today&apos;s usage: <strong>{sub.today_sent}</strong> / {sub.daily_limit} daily limit
+            </p>
+          </div>
+
+          <div className="flex-1 max-w-md space-y-2.5">
+            <div>
+              <div className="flex justify-between text-[11px] font-medium text-slate-500 mb-1">
+                <span>Plan Credits</span>
+                <span>
+                  {sub.remaining_credits} / {sub.total_credits}
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full bg-emerald-500 rounded-full transition-all"
+                  style={{ width: `${creditPct}%` }}
+                />
+              </div>
+            </div>
+
+            <div>
+              <div className="flex justify-between text-[11px] font-medium text-slate-500 mb-1">
+                <span>Daily Send Limit</span>
+                <span>
+                  {sub.today_sent} / {sub.daily_limit}
+                </span>
+              </div>
+              <div className="h-2 rounded-full bg-slate-100 overflow-hidden">
+                <div
+                  className="h-full bg-sky-500 rounded-full transition-all"
+                  style={{ width: `${dailyPct}%` }}
+                />
+              </div>
+            </div>
+          </div>
+
+          <Link
+            to="/plans"
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs shrink-0 transition"
+          >
+            <CreditCard className="w-4 h-4" />
+            Upgrade Plan
+          </Link>
+        </div>
+      )}
+
       {/* Row 1: 4 KPI Cards */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-5">
         {kpis.map((kpi) => {
@@ -215,7 +291,7 @@ export default function DashboardPage() {
           </div>
         </div>
 
-        {/* Card 3: 7-Day Send Trend */}
+        {/* Card 3: 7-Day Trend */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col justify-between">
           <div className="flex items-center justify-between mb-3">
             <h3 className="text-sm font-semibold text-slate-900">7-Day Trend</h3>
@@ -251,7 +327,6 @@ export default function DashboardPage() {
 
       {/* Row 3: Quick Actions + Recent Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-        {/* Quick Actions 2x2 */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
           <h3 className="text-sm font-semibold text-slate-900 mb-4">Quick Actions</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -276,8 +351,8 @@ export default function DashboardPage() {
                 <Upload className="w-4 h-4" />
               </div>
               <div>
-                <p className="text-sm font-semibold text-slate-800">Import / Export CSV</p>
-                <p className="text-xs text-slate-400">Bulk upload clients</p>
+                <p className="text-sm font-semibold text-slate-800">Import / Export Excel</p>
+                <p className="text-xs text-slate-400">Bulk upload contacts</p>
               </div>
             </Link>
 
@@ -294,25 +369,40 @@ export default function DashboardPage() {
               </div>
             </Link>
 
-            <Link
-              to="/settings"
-              className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-indigo-200 hover:shadow-xs transition"
-            >
-              <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
-                <Settings className="w-4 h-4" />
-              </div>
-              <div>
-                <p className="text-sm font-semibold text-slate-800">WhatsApp API</p>
-                <p className="text-xs text-slate-400">Configure client key</p>
-              </div>
-            </Link>
+            {isSuperAdmin ? (
+              <Link
+                to="/settings"
+                className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-indigo-200 hover:shadow-xs transition"
+              >
+                <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
+                  <Settings className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-800">Master API Settings</p>
+                  <p className="text-xs text-slate-400">WhatsApp, SMS &amp; Razorpay</p>
+                </div>
+              </Link>
+            ) : (
+              <Link
+                to="/templates"
+                className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-indigo-200 hover:shadow-xs transition"
+              >
+                <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
+                  <FileCode2 className="w-4 h-4" />
+                </div>
+                <div>
+                  <p className="text-sm font-semibold text-slate-800">Create Template</p>
+                  <p className="text-xs text-slate-400">Build WhatsApp templates</p>
+                </div>
+              </Link>
+            )}
           </div>
         </div>
 
         {/* Recent WhatsApp Activity */}
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col">
           <div className="flex items-center justify-between mb-4">
-            <h3 className="text-sm font-semibold text-slate-900">Recent WhatsApp Activity</h3>
+            <h3 className="text-sm font-semibold text-slate-900">Recent Messaging Activity</h3>
             <Link
               to="/logs"
               className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 hover:underline"
@@ -361,7 +451,7 @@ export default function DashboardPage() {
         </div>
       </div>
 
-      {/* Row 4: Full-Width Delivery Overview */}
+      {/* Row 4: Delivery Overview */}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
         <div className="flex items-center justify-between mb-4">
           <h3 className="text-sm font-semibold text-slate-900">Message Delivery Overview</h3>

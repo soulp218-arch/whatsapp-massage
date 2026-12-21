@@ -7,6 +7,7 @@ use App\Jobs\SendWhatsappMessageJob;
 use App\Models\Client;
 use App\Models\WhatsappLog;
 use App\Models\WhatsappSetting;
+use App\Services\QuotaService;
 use App\Services\SmsService;
 use App\Services\WhatsappService;
 use Illuminate\Http\JsonResponse;
@@ -18,11 +19,20 @@ class WhatsappController extends Controller
     public function __construct(
         private readonly WhatsappService $whatsapp,
         private readonly SmsService $sms,
+        private readonly QuotaService $quota,
     ) {
     }
 
     public function sendToClient(Request $request, Client $client): JsonResponse
     {
+        $user = $request->user();
+        if (! $user->isSuperAdmin() && $client->user_id !== $user->id) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
+        if ($quotaError = $this->quota->validateSend($user, 1)) {
+            return response()->json(['message' => $quotaError], 402);
+        }
         $validated = $request->validate([
             'channel' => ['nullable', Rule::in(['whatsapp', 'sms'])],
             'message' => ['nullable', 'string', 'max:4096'],
@@ -40,6 +50,9 @@ class WhatsappController extends Controller
 
         if ($channel === 'sms') {
             $log = $this->sms->sendToClient($client, $message);
+            if ($log->status !== 'failed') {
+                $this->quota->consume($user, 1);
+            }
             $statusCode = $log->status === 'failed' ? 422 : 200;
 
             return response()->json([
@@ -47,6 +60,7 @@ class WhatsappController extends Controller
                     ? ($log->error_message ?: 'Failed to send SMS')
                     : ($log->status === 'simulated' ? 'Test SMS simulated & logged' : 'Normal SMS sent!'),
                 'data' => $log,
+                'subscription' => $this->quota->summary($user),
             ], $statusCode);
         }
 
@@ -62,6 +76,10 @@ class WhatsappController extends Controller
             $templateLang
         );
 
+        if ($log->status !== 'failed') {
+            $this->quota->consume($user, 1);
+        }
+
         $statusCode = $log->status === 'failed' ? 422 : 200;
 
         return response()->json([
@@ -69,6 +87,7 @@ class WhatsappController extends Controller
                 ? ($log->error_message ?: 'Failed to send WhatsApp message')
                 : ($log->status === 'simulated' ? 'Test message simulated & logged' : 'WhatsApp message sent!'),
             'data' => $log,
+            'subscription' => $this->quota->summary($user),
         ], $statusCode);
     }
 
@@ -103,10 +122,24 @@ class WhatsappController extends Controller
             ], 422);
         }
 
-        $clients = Client::whereIn('id', $validated['client_ids'])->get();
+        $user = $request->user();
+        $clientQuery = Client::whereIn('id', $validated['client_ids']);
+        if (! $user->isSuperAdmin()) {
+            $clientQuery->where('user_id', $user->id);
+        }
+        $clients = $clientQuery->get();
+
+        if ($clients->isEmpty()) {
+            return response()->json(['message' => 'No valid clients selected.'], 422);
+        }
+
+        if ($quotaError = $this->quota->validateSend($user, $clients->count())) {
+            return response()->json(['message' => $quotaError], 402);
+        }
 
         // Queue larger batches (>10) so 300+ clients never hit HTTP timeout
         if ($clients->count() > 10) {
+            $this->quota->consume($user, $clients->count());
             foreach ($clients as $client) {
                 SendWhatsappMessageJob::dispatch(
                     $client->id,
@@ -122,6 +155,7 @@ class WhatsappController extends Controller
                 'queued' => true,
                 'total' => $clients->count(),
                 'message' => "Queued {$clients->count()} clients for background {$channel} delivery. Check Message Logs for live progress.",
+                'subscription' => $this->quota->summary($user),
             ], 202);
         }
 
@@ -142,18 +176,27 @@ class WhatsappController extends Controller
             }
         }
 
+        if ($sent > 0) {
+            $this->quota->consume($user, $sent);
+        }
+
         return response()->json([
             'queued' => false,
             'message' => "Processed {$clients->count()} clients: {$sent} sent, {$failed} failed.",
             'sent' => $sent,
             'failed' => $failed,
             'logs' => $logs,
+            'subscription' => $this->quota->summary($user),
         ]);
     }
 
     public function logs(Request $request): JsonResponse
     {
+        $user = $request->user();
         $query = WhatsappLog::query()->latest();
+        if (! $user->isSuperAdmin()) {
+            $query->where('user_id', $user->id);
+        }
 
         if ($status = $request->query('status')) {
             if (in_array($status, ['sent', 'simulated', 'failed'], true)) {
@@ -198,10 +241,12 @@ class WhatsappController extends Controller
             'sms_api_key' => ['nullable', 'string', 'max:2000'],
             'sms_sender_id' => ['nullable', 'string', 'max:50'],
             'sms_auto_fallback' => ['nullable', 'boolean'],
+            'razorpay_key_id' => ['nullable', 'string', 'max:150'],
+            'razorpay_key_secret' => ['nullable', 'string', 'max:500'],
         ]);
 
         $settings = WhatsappSetting::current();
-        $data = collect($validated)->except(['access_token', 'sms_api_key'])->toArray();
+        $data = collect($validated)->except(['access_token', 'sms_api_key', 'razorpay_key_secret'])->toArray();
 
         if (! empty($validated['access_token'])) {
             $data['access_token'] = $validated['access_token'];
@@ -209,6 +254,10 @@ class WhatsappController extends Controller
 
         if (! empty($validated['sms_api_key'])) {
             $data['sms_api_key'] = $validated['sms_api_key'];
+        }
+
+        if (! empty($validated['razorpay_key_secret'])) {
+            $data['razorpay_key_secret'] = $validated['razorpay_key_secret'];
         }
 
         $settings->update($data);
@@ -292,6 +341,8 @@ class WhatsappController extends Controller
             'has_sms_key' => ! empty($settings->sms_api_key),
             'sms_sender_id' => $settings->sms_sender_id ?? '',
             'sms_auto_fallback' => (bool) $settings->sms_auto_fallback,
+            'razorpay_key_id' => $settings->razorpay_key_id ?? '',
+            'has_razorpay_secret' => ! empty($settings->razorpay_key_secret),
         ];
     }
 }

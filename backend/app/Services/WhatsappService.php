@@ -56,6 +56,7 @@ class WhatsappService
         $type = $templateName ? 'template' : ($mediaUrl ? 'image' : 'text');
 
         $logData = [
+            'user_id' => $client->user_id,
             'client_id' => $client->id,
             'client_name' => $client->name,
             'channel' => 'whatsapp',

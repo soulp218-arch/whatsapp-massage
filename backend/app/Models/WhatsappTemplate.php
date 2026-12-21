@@ -7,6 +7,7 @@ use Illuminate\Database\Eloquent\Model;
 class WhatsappTemplate extends Model
 {
     protected $fillable = [
+        'user_id',
         'name',
         'category',
         'language',

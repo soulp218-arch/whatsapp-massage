@@ -8,6 +8,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 class WhatsappLog extends Model
 {
     protected $fillable = [
+        'user_id',
         'client_id',
         'client_name',
         'channel',
@@ -20,6 +21,11 @@ class WhatsappLog extends Model
         'response_payload',
         'error_message',
     ];
+
+    public function user(): BelongsTo
+    {
+        return $this->belongsTo(User::class);
+    }
 
     public function client(): BelongsTo
     {

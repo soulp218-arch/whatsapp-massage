@@ -13,12 +13,17 @@ class ClientController extends Controller
 {
     public function index(Request $request): JsonResponse
     {
+        $user = $request->user();
         $query = Client::query()
             ->withCount([
                 'whatsappLogs as sent_count' => fn ($q) => $q->whereIn('status', ['sent', 'simulated']),
                 'whatsappLogs as failed_count' => fn ($q) => $q->where('status', 'failed'),
             ])
             ->latest();
+
+        if (! $user->isSuperAdmin()) {
+            $query->where('user_id', $user->id);
+        }
 
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where(function ($q) use ($search) {
@@ -51,9 +56,15 @@ class ClientController extends Controller
 
     public function store(Request $request): JsonResponse
     {
+        $user = $request->user();
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'phone' => ['required', 'string', 'max:30', 'unique:clients,phone'],
+            'phone' => [
+                'required',
+                'string',
+                'max:30',
+                Rule::unique('clients', 'phone')->where('user_id', $user->id),
+            ],
             'email' => ['nullable', 'email', 'max:255'],
             'company' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
@@ -62,6 +73,7 @@ class ClientController extends Controller
 
         $client = Client::create([
             ...$validated,
+            'user_id' => $user->id,
             'status' => $validated['status'] ?? 'active',
         ]);
 
@@ -73,9 +85,19 @@ class ClientController extends Controller
 
     public function update(Request $request, Client $client): JsonResponse
     {
+        $user = $request->user();
+        if (! $user->isSuperAdmin() && $client->user_id !== $user->id) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
         $validated = $request->validate([
             'name' => ['required', 'string', 'max:255'],
-            'phone' => ['required', 'string', 'max:30', Rule::unique('clients', 'phone')->ignore($client->id)],
+            'phone' => [
+                'required',
+                'string',
+                'max:30',
+                Rule::unique('clients', 'phone')->where('user_id', $client->user_id)->ignore($client->id),
+            ],
             'email' => ['nullable', 'email', 'max:255'],
             'company' => ['nullable', 'string', 'max:255'],
             'notes' => ['nullable', 'string'],
@@ -90,8 +112,13 @@ class ClientController extends Controller
         ]);
     }
 
-    public function destroy(Client $client): JsonResponse
+    public function destroy(Request $request, Client $client): JsonResponse
     {
+        $user = $request->user();
+        if (! $user->isSuperAdmin() && $client->user_id !== $user->id) {
+            return response()->json(['message' => 'Forbidden'], 403);
+        }
+
         $client->delete();
 
         return response()->json([
@@ -101,12 +128,17 @@ class ClientController extends Controller
 
     public function bulkDestroy(Request $request): JsonResponse
     {
+        $user = $request->user();
         $validated = $request->validate([
             'client_ids' => ['required', 'array', 'min:1'],
             'client_ids.*' => ['integer', 'exists:clients,id'],
         ]);
 
-        $deleted = Client::whereIn('id', $validated['client_ids'])->delete();
+        $query = Client::whereIn('id', $validated['client_ids']);
+        if (! $user->isSuperAdmin()) {
+            $query->where('user_id', $user->id);
+        }
+        $deleted = $query->delete();
 
         return response()->json([
             'message' => "{$deleted} client(s) deleted successfully",
@@ -122,7 +154,7 @@ class ClientController extends Controller
                 'clients' => ['required', 'array', 'min:1'],
             ]);
 
-            return $this->importRows($request->input('clients'));
+            return $this->importRows($request->input('clients'), $request->user()->id);
         }
 
         // Fallback: CSV file upload
@@ -159,10 +191,10 @@ class ClientController extends Controller
         }
         fclose($handle);
 
-        return $this->importRows($rows);
+        return $this->importRows($rows, $request->user()->id);
     }
 
-    private function importRows(array $rows): JsonResponse
+    private function importRows(array $rows, int $userId): JsonResponse
     {
         $imported = 0;
         $updated = 0;
@@ -211,8 +243,9 @@ class ClientController extends Controller
                 ?? $assoc['mail']
                 ?? null;
 
-            $existing = Client::where('phone', $phone)->first();
+            $existing = Client::where('user_id', $userId)->where('phone', $phone)->first();
             $payload = [
+                'user_id' => $userId,
                 'name' => $name,
                 'phone' => $phone,
                 'email' => ! empty($email) ? $email : null,
@@ -240,7 +273,11 @@ class ClientController extends Controller
 
     public function export(Request $request): StreamedResponse
     {
+        $user = $request->user();
         $query = Client::query()->latest();
+        if (! $user->isSuperAdmin()) {
+            $query->where('user_id', $user->id);
+        }
         if ($status = $request->query('status')) {
             if (in_array($status, ['active', 'inactive'], true)) {
                 $query->where('status', $status);

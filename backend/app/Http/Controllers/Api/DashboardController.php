@@ -6,22 +6,37 @@ use App\Http\Controllers\Controller;
 use App\Models\Client;
 use App\Models\WhatsappLog;
 use App\Models\WhatsappSetting;
+use App\Services\QuotaService;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
 
 class DashboardController extends Controller
 {
-    public function stats(): JsonResponse
+    public function __construct(private readonly QuotaService $quota)
     {
+    }
+
+    public function stats(Request $request): JsonResponse
+    {
+        $user = $request->user();
         $settings = WhatsappSetting::current();
 
-        $totalClients = Client::count();
-        $activeClients = Client::where('status', 'active')->count();
+        $clientQuery = Client::query();
+        $logQuery = WhatsappLog::query();
+
+        if (! $user->isSuperAdmin()) {
+            $clientQuery->where('user_id', $user->id);
+            $logQuery->where('user_id', $user->id);
+        }
+
+        $totalClients = (clone $clientQuery)->count();
+        $activeClients = (clone $clientQuery)->where('status', 'active')->count();
         $inactiveClients = max(0, $totalClients - $activeClients);
 
-        $sentLive = WhatsappLog::where('status', 'sent')->count();
-        $simulated = WhatsappLog::where('status', 'simulated')->count();
-        $failed = WhatsappLog::where('status', 'failed')->count();
+        $sentLive = (clone $logQuery)->where('status', 'sent')->count();
+        $simulated = (clone $logQuery)->where('status', 'simulated')->count();
+        $failed = (clone $logQuery)->where('status', 'failed')->count();
         $totalMessages = $sentLive + $simulated + $failed;
         $deliveredCount = $sentLive + $simulated;
 
@@ -29,14 +44,15 @@ class DashboardController extends Controller
             ? (int) round(($deliveredCount / $totalMessages) * 100)
             : 100;
 
-        // Last 7 days trend
         $dailyTrend = [];
         for ($i = 6; $i >= 0; $i--) {
             $date = Carbon::today()->subDays($i);
-            $daySent = WhatsappLog::whereDate('created_at', $date)
+            $daySent = (clone $logQuery)
+                ->whereDate('created_at', $date)
                 ->whereIn('status', ['sent', 'simulated'])
                 ->count();
-            $dayFailed = WhatsappLog::whereDate('created_at', $date)
+            $dayFailed = (clone $logQuery)
+                ->whereDate('created_at', $date)
                 ->where('status', 'failed')
                 ->count();
 
@@ -59,8 +75,9 @@ class DashboardController extends Controller
             'failed_messages' => $failed,
             'success_rate' => $successRate,
             'provider' => $settings->provider,
+            'subscription' => $this->quota->summary($user),
             'daily_trend' => $dailyTrend,
-            'recent_logs' => WhatsappLog::latest()->limit(6)->get(),
+            'recent_logs' => (clone $logQuery)->latest()->limit(6)->get(),
         ]);
     }
 }

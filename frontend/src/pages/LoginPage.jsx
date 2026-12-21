@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   Lock,
   Mail,
@@ -29,7 +30,7 @@ export default function LoginPage({ onLoginSuccess }) {
     try {
       const res = await api.post('/auth/login', { email, password });
       localStorage.setItem('token', res.data.token);
-      onLoginSuccess(res.data.user);
+      onLoginSuccess(res.data.user, res.data.subscription);
     } catch (err) {
       setError(err.response?.data?.message || 'Invalid email or password.');
     } finally {
@@ -68,7 +69,7 @@ export default function LoginPage({ onLoginSuccess }) {
             <MessageSquare className="w-5 h-5" />
           </div>
           <div>
-            <p className="font-bold text-base tracking-tight">WA Client Admin</p>
+            <p className="font-bold text-base tracking-tight">Yogesh Sen Admin</p>
             <p className="text-xs text-emerald-300/80">Enterprise Control Panel</p>
           </div>
         </div>
@@ -119,7 +120,7 @@ export default function LoginPage({ onLoginSuccess }) {
               <div className="w-9 h-9 rounded-xl bg-emerald-50 border border-emerald-100 flex items-center justify-center text-emerald-600">
                 <MessageSquare className="w-4 h-4" />
               </div>
-              <span className="font-bold text-slate-900">WA Client Admin</span>
+              <span className="font-bold text-slate-900">Yogesh sen Admin</span>
             </div>
 
             <h1 className="text-2xl font-bold text-slate-900 tracking-tight">Welcome back</h1>
@@ -197,6 +198,13 @@ export default function LoginPage({ onLoginSuccess }) {
               )}
             </button>
           </form>
+
+          <p className="text-center text-xs text-slate-500">
+            New here?{' '}
+            <Link to="/register" className="font-semibold text-emerald-600 hover:underline">
+              Start 7-Day Free Trial
+            </Link>
+          </p>
 
           <div className="pt-4 border-t border-slate-100 flex items-center justify-center gap-1.5 text-xs text-slate-400">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />

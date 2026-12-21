@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { NavLink, Outlet, Link } from 'react-router-dom';
+import { NavLink, Outlet, Link, useNavigate } from 'react-router-dom';
 import {
   LayoutDashboard,
   Users,
@@ -13,37 +13,73 @@ import {
   LogOut,
   X,
   FileCode2,
+  CreditCard,
+  ShieldCheck,
+  UserCog,
+  Layers,
+  Activity,
+  Zap,
+  ArrowLeftRight,
 } from 'lucide-react';
 
-const navGroups = [
-  {
-    title: 'OVERVIEW',
-    items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }],
-  },
-  {
-    title: 'CLIENTS',
-    items: [{ to: '/clients', label: 'Clients & Import', icon: Users }],
-  },
-  {
-    title: 'WHATSAPP',
-    items: [
-      { to: '/compose', label: 'Send Post / Message', icon: Send },
-      { to: '/templates', label: 'Create Template', icon: FileCode2 },
-      { to: '/logs', label: 'Message Logs', icon: History },
-    ],
-  },
-  {
-    title: 'CONFIGURATION',
-    items: [{ to: '/settings', label: 'API Settings', icon: Settings }],
-  },
-];
-
-export default function Layout({ provider, user, onLogout }) {
+export default function Layout({
+  provider,
+  user,
+  subscription,
+  viewMode,
+  onToggleViewMode,
+  onLogout,
+}) {
+  const navigate = useNavigate();
   const [sidebarOpen, setSidebarOpen] = useState(true);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [profileOpen, setProfileOpen] = useState(false);
 
-  const initials = (user?.name || 'Admin')
+  const isSuperAdmin = user?.role === 'super_admin';
+  const showAdminNav = isSuperAdmin && viewMode === 'admin';
+
+  const customerNavGroups = [
+    {
+      title: 'OVERVIEW',
+      items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }],
+    },
+    {
+      title: 'CONTACTS',
+      items: [{ to: '/clients', label: 'Clients & Import', icon: Users }],
+    },
+    {
+      title: 'CAMPAIGNS',
+      items: [
+        { to: '/compose', label: 'Send Post / Message', icon: Send },
+        { to: '/templates', label: 'Create Template', icon: FileCode2 },
+        { to: '/logs', label: 'Message Logs', icon: History },
+      ],
+    },
+    {
+      title: 'BILLING',
+      items: [{ to: '/plans', label: 'Plans & Billing', icon: CreditCard }],
+    },
+  ];
+
+  const adminNavGroups = [
+    {
+      title: 'SUPER ADMIN',
+      items: [
+        { to: '/admin', label: 'Admin Overview', icon: ShieldCheck, end: true },
+        { to: '/admin/users', label: 'Users & Activity', icon: UserCog },
+        { to: '/admin/plans', label: 'Manage Plans', icon: Layers },
+        { to: '/admin/logs', label: 'Platform Logs', icon: Activity },
+      ],
+    },
+    {
+      title: 'CONFIGURATION',
+      items: [{ to: '/settings', label: 'Master API Settings', icon: Settings }],
+    },
+  ];
+
+  const navGroups = showAdminNav ? adminNavGroups : customerNavGroups;
+
+  const initials = (user?.name || 'User')
     .split(' ')
     .map((n) => n[0])
     .join('')
@@ -57,10 +93,12 @@ export default function Layout({ provider, user, onLogout }) {
         ? 'Custom Client API'
         : 'Test Mode';
 
-  const providerBadge =
-    provider === 'test'
-      ? 'bg-amber-50 text-amber-700 border-amber-200/80'
-      : 'bg-emerald-50 text-emerald-700 border-emerald-200/80';
+  const handleSwitchMode = () => {
+    const nextMode = viewMode === 'admin' ? 'customer' : 'admin';
+    onToggleViewMode(nextMode);
+    setProfileOpen(false);
+    navigate(nextMode === 'admin' ? '/admin' : '/');
+  };
 
   const renderNav = (onNavigate) => (
     <div className="flex-1 overflow-y-auto px-3 py-4 space-y-5">
@@ -112,7 +150,9 @@ export default function Layout({ provider, user, onLogout }) {
           {sidebarOpen && (
             <div className="min-w-0">
               <p className="text-sm font-bold text-slate-900 truncate">WA Client</p>
-              <p className="text-[11px] text-slate-400 truncate">Admin Panel</p>
+              <p className="text-[11px] text-slate-400 truncate">
+                {showAdminNav ? 'Super Admin Console' : 'Messaging Suite'}
+              </p>
             </div>
           )}
         </div>
@@ -166,17 +206,45 @@ export default function Layout({ provider, user, onLogout }) {
           </div>
 
           <div className="flex items-center gap-3">
-            <Link
-              to="/settings"
-              className={`hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border ${providerBadge}`}
-            >
-              {providerLabel}
-            </Link>
+            {/* 1-Click Mode Switcher for Super Admin */}
+            {isSuperAdmin && (
+              <button
+                type="button"
+                onClick={handleSwitchMode}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold border border-indigo-200 bg-indigo-50 hover:bg-indigo-100 text-indigo-700 transition cursor-pointer"
+              >
+                <ArrowLeftRight className="w-3.5 h-3.5" />
+                {viewMode === 'admin' ? 'Switch to Customer View' : 'Back to Super Admin'}
+              </button>
+            )}
+
+            {showAdminNav ? (
+              <Link
+                to="/settings"
+                className={`hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border ${
+                  provider === 'test'
+                    ? 'bg-amber-50 text-amber-700 border-amber-200/80'
+                    : 'bg-emerald-50 text-emerald-700 border-emerald-200/80'
+                }`}
+              >
+                Master API: {providerLabel}
+              </Link>
+            ) : (
+              <Link
+                to="/plans"
+                className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 hover:bg-emerald-100 transition"
+              >
+                <Zap className="w-3.5 h-3.5" />
+                {subscription?.is_unlimited
+                  ? 'Master Unlimited'
+                  : `${subscription?.plan_name || 'Free Trial'} · ${subscription?.remaining_credits ?? 0} credits`}
+              </Link>
+            )}
 
             <Link
-              to="/logs"
+              to={showAdminNav ? '/admin/logs' : '/logs'}
               className="p-2 rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-700"
-              title="Message Logs"
+              title="Logs"
             >
               <Bell className="w-4 h-4" />
             </Link>
@@ -190,8 +258,10 @@ export default function Layout({ provider, user, onLogout }) {
                   {initials}
                 </div>
                 <div className="hidden sm:block text-left leading-tight">
-                  <p className="text-xs font-semibold text-slate-800">{user?.name || 'Admin'}</p>
-                  <p className="text-[11px] text-slate-400">Super Admin</p>
+                  <p className="text-xs font-semibold text-slate-800">{user?.name || 'User'}</p>
+                  <p className="text-[11px] text-slate-400">
+                    {isSuperAdmin ? 'Super Admin' : subscription?.plan_name || 'Customer'}
+                  </p>
                 </div>
                 <ChevronDown className="w-3.5 h-3.5 text-slate-400" />
               </button>
@@ -199,21 +269,42 @@ export default function Layout({ provider, user, onLogout }) {
               {profileOpen && (
                 <>
                   <div className="fixed inset-0 z-10" onClick={() => setProfileOpen(false)} />
-                  <div className="absolute right-0 mt-2 w-48 bg-white rounded-xl shadow-lg border border-slate-200/80 py-1.5 z-20">
+                  <div className="absolute right-0 mt-2 w-56 bg-white rounded-xl shadow-lg border border-slate-200/80 py-1.5 z-20">
                     <div className="px-3.5 py-2 border-b border-slate-100">
                       <p className="text-xs font-semibold text-slate-800 truncate">
-                        {user?.name || 'Admin'}
+                        {user?.name || 'User'}
                       </p>
                       <p className="text-[11px] text-slate-400 truncate">{user?.email}</p>
                     </div>
-                    <Link
-                      to="/settings"
-                      onClick={() => setProfileOpen(false)}
-                      className="flex items-center gap-2 px-3.5 py-2 text-xs text-slate-600 hover:bg-slate-50"
-                    >
-                      <Settings className="w-3.5 h-3.5" />
-                      API Settings
-                    </Link>
+                    {isSuperAdmin && (
+                      <button
+                        type="button"
+                        onClick={handleSwitchMode}
+                        className="w-full flex items-center gap-2 px-3.5 py-2 text-xs text-indigo-700 hover:bg-indigo-50 text-left"
+                      >
+                        <ArrowLeftRight className="w-3.5 h-3.5" />
+                        {viewMode === 'admin' ? 'Switch to Customer View' : 'Back to Super Admin'}
+                      </button>
+                    )}
+                    {showAdminNav ? (
+                      <Link
+                        to="/settings"
+                        onClick={() => setProfileOpen(false)}
+                        className="flex items-center gap-2 px-3.5 py-2 text-xs text-slate-600 hover:bg-slate-50"
+                      >
+                        <Settings className="w-3.5 h-3.5" />
+                        Master API Settings
+                      </Link>
+                    ) : (
+                      <Link
+                        to="/plans"
+                        onClick={() => setProfileOpen(false)}
+                        className="flex items-center gap-2 px-3.5 py-2 text-xs text-slate-600 hover:bg-slate-50"
+                      >
+                        <CreditCard className="w-3.5 h-3.5" />
+                        Plans &amp; Billing
+                      </Link>
+                    )}
                     <button
                       onClick={() => {
                         setProfileOpen(false);
