@@ -9,6 +9,8 @@ use App\Models\Plan;
 use App\Models\Subscription;
 use App\Models\User;
 use App\Models\WhatsappLog;
+use App\Models\WhatsappSetting;
+use App\Models\WhatsappTemplate;
 use App\Services\QuotaService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -22,7 +24,10 @@ class SuperAdminController extends Controller
 
     public function overview(): JsonResponse
     {
+        $settings = WhatsappSetting::current();
         $totalCustomers = User::where('role', 'customer')->count();
+        $blockedCustomers = User::where('role', 'customer')->where('is_blocked', true)->count();
+
         $activeSubs = Subscription::where('status', 'active')
             ->whereHas('user', fn ($q) => $q->where('role', 'customer'))
             ->with('plan:id,is_trial')
@@ -31,20 +36,78 @@ class SuperAdminController extends Controller
         $activeTrials = $activeSubs->filter(fn ($s) => $s->plan?->is_trial)->count();
         $paidSubs = $activeSubs->filter(fn ($s) => ! $s->plan?->is_trial)->count();
         $totalRevenue = Payment::where('status', 'paid')->sum('amount_inr');
+
         $todayMessages = WhatsappLog::whereDate('created_at', Carbon::today())
             ->whereIn('status', ['sent', 'simulated'])
             ->count();
-        $totalMessages = WhatsappLog::count();
-        $totalClients = Client::count();
+        $sentLive = WhatsappLog::where('status', 'sent')->count();
+        $simulated = WhatsappLog::where('status', 'simulated')->count();
+        $failed = WhatsappLog::where('status', 'failed')->count();
+        $totalMessages = $sentLive + $simulated + $failed;
+        $whatsappCount = WhatsappLog::where('channel', 'whatsapp')->count();
+        $smsCount = WhatsappLog::where('channel', 'sms')->count();
+
+        $dailyTrend = [];
+        for ($i = 6; $i >= 0; $i--) {
+            $date = Carbon::today()->subDays($i);
+            $daySent = WhatsappLog::whereDate('created_at', $date)
+                ->whereIn('status', ['sent', 'simulated'])
+                ->count();
+            $dayFailed = WhatsappLog::whereDate('created_at', $date)
+                ->where('status', 'failed')
+                ->count();
+
+            $dailyTrend[] = [
+                'label' => $date->format('D'),
+                'date' => $date->toDateString(),
+                'sent' => $daySent,
+                'failed' => $dayFailed,
+            ];
+        }
+
+        $topCustomers = User::where('role', 'customer')
+            ->withCount(['clients', 'whatsappLogs'])
+            ->orderByDesc('whatsapp_logs_count')
+            ->limit(5)
+            ->get()
+            ->map(fn (User $u) => [
+                'id' => $u->id,
+                'name' => $u->name,
+                'email' => $u->email,
+                'clients_count' => $u->clients_count,
+                'logs_count' => $u->whatsapp_logs_count,
+                'subscription' => $this->quota->summary($u),
+            ]);
 
         return response()->json([
             'total_customers' => $totalCustomers,
+            'blocked_customers' => $blockedCustomers,
             'active_trials' => $activeTrials,
             'paid_subscriptions' => $paidSubs,
             'total_revenue_inr' => (int) $totalRevenue,
             'today_messages' => $todayMessages,
             'total_messages' => $totalMessages,
-            'total_clients' => $totalClients,
+            'total_clients' => Client::count(),
+            'total_templates' => WhatsappTemplate::count(),
+            'message_breakdown' => [
+                'sent_live' => $sentLive,
+                'simulated' => $simulated,
+                'failed' => $failed,
+                'whatsapp' => $whatsappCount,
+                'sms' => $smsCount,
+            ],
+            'api_status' => [
+                'whatsapp_provider' => $settings->provider,
+                'is_meta_connected' => $settings->provider === 'meta_cloud'
+                    && ! empty($settings->phone_number_id)
+                    && ! empty($settings->access_token),
+                'sms_provider' => $settings->sms_provider ?? 'test',
+                'razorpay_configured' => ! empty($settings->razorpay_key_id)
+                    && ! empty($settings->razorpay_key_secret),
+            ],
+            'daily_trend' => $dailyTrend,
+            'top_customers' => $topCustomers,
+            'recent_logs' => WhatsappLog::with('user:id,name')->latest()->limit(6)->get(),
             'recent_payments' => Payment::with(['user:id,name,email', 'plan:id,name'])
                 ->latest()
                 ->limit(6)

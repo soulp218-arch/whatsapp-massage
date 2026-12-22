@@ -37,7 +37,7 @@ const INITIAL_FORM = {
   buttons: [],
 };
 
-export default function TemplatesPage({ notify }) {
+export default function TemplatesPage({ notify, askConfirm }) {
   const navigate = useNavigate();
   const [view, setView] = useState('builder'); // 'builder' | 'list'
   const [templates, setTemplates] = useState([]);
@@ -174,15 +174,21 @@ export default function TemplatesPage({ notify }) {
     }
   };
 
-  const handleDelete = async (id) => {
-    if (!window.confirm('Delete this template?')) return;
-    try {
-      await api.delete(`/templates/${id}`);
-      notify('success', 'Template deleted');
-      fetchTemplates();
-    } catch {
-      notify('error', 'Failed to delete template');
-    }
+  const handleDelete = (id) => {
+    askConfirm({
+      title: 'Delete Template',
+      message: 'Are you sure you want to delete this WhatsApp template?',
+      confirmLabel: 'Delete Template',
+      onConfirm: async () => {
+        try {
+          await api.delete(`/templates/${id}`);
+          notify('success', 'Template deleted successfully');
+          fetchTemplates();
+        } catch {
+          notify('error', 'Failed to delete template');
+        }
+      },
+    });
   };
 
   const previewBody = useMemo(() => {

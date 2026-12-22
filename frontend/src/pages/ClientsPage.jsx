@@ -25,7 +25,7 @@ const emptyForm = {
   notes: '',
 };
 
-export default function ClientsPage({ notify }) {
+export default function ClientsPage({ notify, askConfirm }) {
   const navigate = useNavigate();
   const [clients, setClients] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -122,32 +122,44 @@ export default function ClientsPage({ notify }) {
     }
   };
 
-  const handleDelete = async (client) => {
-    if (!window.confirm(`Delete ${client.name}?`)) return;
-    try {
-      await api.delete(`/clients/${client.id}`);
-      notify('success', 'Client deleted');
-      setSelectedIds((prev) => prev.filter((id) => id !== client.id));
-      fetchClients();
-    } catch {
-      notify('error', 'Failed to delete client');
-    }
+  const handleDelete = (client) => {
+    askConfirm({
+      title: 'Delete Client',
+      message: `Are you sure you want to delete ${client.name}? This action cannot be undone.`,
+      confirmLabel: 'Delete Client',
+      onConfirm: async () => {
+        try {
+          await api.delete(`/clients/${client.id}`);
+          notify('success', `${client.name} deleted successfully`);
+          setSelectedIds((prev) => prev.filter((id) => id !== client.id));
+          fetchClients();
+        } catch {
+          notify('error', 'Failed to delete client');
+        }
+      },
+    });
   };
 
-  const handleBulkDelete = async () => {
+  const handleBulkDelete = () => {
     if (selectedIds.length === 0) return;
-    if (!window.confirm(`Delete ${selectedIds.length} selected client(s)?`)) return;
-    setBulkDeleting(true);
-    try {
-      const res = await api.post('/clients/bulk-delete', { client_ids: selectedIds });
-      notify('success', res.data.message);
-      setSelectedIds([]);
-      fetchClients();
-    } catch (err) {
-      notify('error', err.response?.data?.message || 'Failed to delete selected clients');
-    } finally {
-      setBulkDeleting(false);
-    }
+    askConfirm({
+      title: 'Delete Selected Clients',
+      message: `Are you sure you want to delete ${selectedIds.length} selected client(s)?`,
+      confirmLabel: `Delete (${selectedIds.length})`,
+      onConfirm: async () => {
+        setBulkDeleting(true);
+        try {
+          const res = await api.post('/clients/bulk-delete', { client_ids: selectedIds });
+          notify('success', res.data.message);
+          setSelectedIds([]);
+          fetchClients();
+        } catch (err) {
+          notify('error', err.response?.data?.message || 'Failed to delete selected clients');
+        } finally {
+          setBulkDeleting(false);
+        }
+      },
+    });
   };
 
   // 1-Click Direct Send (WhatsApp)

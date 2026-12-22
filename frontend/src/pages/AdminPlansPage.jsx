@@ -15,7 +15,7 @@ const emptyPlan = {
   is_active: true,
 };
 
-export default function AdminPlansPage({ notify }) {
+export default function AdminPlansPage({ notify, askConfirm }) {
   const [plans, setPlans] = useState([]);
   const [modalOpen, setModalOpen] = useState(false);
   const [editing, setEditing] = useState(null);
@@ -79,15 +79,21 @@ export default function AdminPlansPage({ notify }) {
     }
   };
 
-  const handleDelete = async (plan) => {
-    if (!window.confirm(`Delete ${plan.name}?`)) return;
-    try {
-      await api.delete(`/admin/plans/${plan.id}`);
-      notify('success', 'Plan deleted');
-      fetchPlans();
-    } catch (err) {
-      notify('error', err.response?.data?.message || 'Delete failed');
-    }
+  const handleDelete = (plan) => {
+    askConfirm({
+      title: 'Delete Plan',
+      message: `Are you sure you want to delete ${plan.name}?`,
+      confirmLabel: 'Delete Plan',
+      onConfirm: async () => {
+        try {
+          await api.delete(`/admin/plans/${plan.id}`);
+          notify('success', 'Plan deleted successfully');
+          fetchPlans();
+        } catch (err) {
+          notify('error', err.response?.data?.message || 'Delete failed');
+        }
+      },
+    });
   };
 
   return (

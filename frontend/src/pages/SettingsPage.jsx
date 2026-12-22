@@ -14,7 +14,7 @@ import {
 } from 'lucide-react';
 import api from '../api/axios';
 
-export default function SettingsPage({ notify, onSettingsSaved }) {
+export default function SettingsPage({ notify, askConfirm, onSettingsSaved }) {
   const [form, setForm] = useState({
     provider: 'test',
     api_url: '',
@@ -186,16 +186,22 @@ export default function SettingsPage({ notify, onSettingsSaved }) {
     }
   };
 
-  const handleDisconnect = async () => {
-    if (!window.confirm('Disconnect WhatsApp Business Account?')) return;
-    try {
-      const res = await api.post('/whatsapp/meta-disconnect');
-      applySettings(res.data.data);
-      onSettingsSaved?.(res.data.data.provider);
-      notify('success', res.data.message);
-    } catch {
-      notify('error', 'Failed to disconnect');
-    }
+  const handleDisconnect = () => {
+    askConfirm({
+      title: 'Disconnect WhatsApp Business Account',
+      message: 'Are you sure you want to disconnect your Meta WhatsApp Business Account?',
+      confirmLabel: 'Disconnect',
+      onConfirm: async () => {
+        try {
+          const res = await api.post('/whatsapp/meta-disconnect');
+          applySettings(res.data.data);
+          onSettingsSaved?.(res.data.data.provider);
+          notify('success', res.data.message);
+        } catch {
+          notify('error', 'Failed to disconnect');
+        }
+      },
+    });
   };
 
   return (
