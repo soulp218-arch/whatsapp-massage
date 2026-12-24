@@ -18,6 +18,7 @@ class Plan extends Model
         'daily_limit',
         'features',
         'is_trial',
+        'has_calling',
         'is_active',
         'sort_order',
     ];
@@ -27,6 +28,7 @@ class Plan extends Model
         return [
             'features' => 'array',
             'is_trial' => 'boolean',
+            'has_calling' => 'boolean',
             'is_active' => 'boolean',
         ];
     }

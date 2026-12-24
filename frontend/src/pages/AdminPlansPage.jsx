@@ -12,6 +12,7 @@ const emptyPlan = {
   daily_limit: 200,
   featuresText: '1-Click WhatsApp & SMS\nExcel Import & Export',
   is_trial: false,
+  has_calling: false,
   is_active: true,
 };
 
@@ -41,6 +42,7 @@ export default function AdminPlansPage({ notify, askConfirm }) {
       daily_limit: plan.daily_limit,
       featuresText: (plan.features || []).join('\n'),
       is_trial: Boolean(plan.is_trial),
+      has_calling: Boolean(plan.has_calling),
       is_active: Boolean(plan.is_active),
     });
     setModalOpen(true);
@@ -61,6 +63,7 @@ export default function AdminPlansPage({ notify, askConfirm }) {
         .map((s) => s.trim())
         .filter(Boolean),
       is_trial: form.is_trial,
+      has_calling: form.has_calling,
       is_active: form.is_active,
     };
 
@@ -125,13 +128,20 @@ export default function AdminPlansPage({ notify, askConfirm }) {
             className="bg-white rounded-2xl border border-slate-200/80 p-5 flex flex-col justify-between gap-4"
           >
             <div className="space-y-2">
-              <div className="flex items-center justify-between">
+              <div className="flex items-center justify-between gap-2">
                 <h4 className="font-bold text-slate-900 text-sm">{p.name}</h4>
-                {p.is_trial && (
-                  <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700">
-                    Trial
-                  </span>
-                )}
+                <div className="flex items-center gap-1.5">
+                  {p.has_calling && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700">
+                      Calling CRM
+                    </span>
+                  )}
+                  {p.is_trial && (
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-700">
+                      Trial
+                    </span>
+                  )}
+                </div>
               </div>
               <p className="text-2xl font-bold text-slate-900">
                 ₹{p.price_inr}
@@ -265,6 +275,15 @@ export default function AdminPlansPage({ notify, askConfirm }) {
                   className="w-full px-3 py-2 text-xs border border-slate-200 rounded-xl"
                 />
               </div>
+              <label className="flex items-center gap-2 text-xs font-medium text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={Boolean(form.has_calling)}
+                  onChange={(e) => setForm({ ...form, has_calling: e.target.checked })}
+                  className="h-4 w-4 rounded border-slate-300 text-emerald-600 focus:ring-emerald-500"
+                />
+                Include Telecalling CRM &amp; Admin Notes Module
+              </label>
               <div className="flex justify-end gap-2 pt-2">
                 <button
                   type="button"

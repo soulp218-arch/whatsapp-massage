@@ -2,7 +2,10 @@
 
 use App\Http\Controllers\Api\AuthController;
 use App\Http\Controllers\Api\BillingController;
+use App\Http\Controllers\Api\CallingController;
 use App\Http\Controllers\Api\ClientController;
+use App\Http\Controllers\Api\ExternalApiController;
+use App\Http\Controllers\Api\UserApiConnectionController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\MediaController;
 use App\Http\Controllers\Api\PlanController;
@@ -25,6 +28,9 @@ Route::post('/auth/login', [AuthController::class, 'login']);
 Route::post('/auth/register', [AuthController::class, 'register']);
 Route::get('/plans', [PlanController::class, 'index']);
 
+// Public Customer Developer API (X-API-Key)
+Route::post('/v1/send', [ExternalApiController::class, 'send']);
+
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);
     Route::post('/auth/logout', [AuthController::class, 'logout']);
@@ -35,6 +41,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::get('/clients/export', [ClientController::class, 'export']);
     Route::get('/clients/sample-csv', [ClientController::class, 'sampleCsv']);
     Route::post('/clients/import', [ClientController::class, 'import']);
+    Route::post('/clients/resolve-phones', [ClientController::class, 'resolvePhones']);
     Route::post('/clients/bulk-delete', [ClientController::class, 'bulkDestroy']);
     Route::get('/clients', [ClientController::class, 'index']);
     Route::post('/clients', [ClientController::class, 'store']);
@@ -57,7 +64,26 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/billing/razorpay/order', [BillingController::class, 'createRazorpayOrder']);
     Route::post('/billing/razorpay/verify', [BillingController::class, 'verifyRazorpayPayment']);
 
-    // Super Admin Only Routes
+    // Customer & Admin 1-Click API Connection (Own API / Meta Embedded Signup / Developer Key)
+    Route::get('/my-api', [UserApiConnectionController::class, 'show']);
+    Route::put('/my-api', [UserApiConnectionController::class, 'update']);
+    Route::post('/my-api/meta-embedded-callback', [UserApiConnectionController::class, 'embeddedSignupCallback']);
+    Route::post('/my-api/meta-disconnect', [UserApiConnectionController::class, 'disconnectMeta']);
+    Route::post('/my-api/developer-key', [UserApiConnectionController::class, 'generateDeveloperKey']);
+
+    // Calling CRM & Telecalling Sheet
+    Route::get('/calling', [CallingController::class, 'index']);
+    Route::post('/calling', [CallingController::class, 'store']);
+    Route::post('/calling/import', [CallingController::class, 'import']);
+    Route::post('/calling/bulk-delete', [CallingController::class, 'bulkDestroy']);
+    Route::put('/calling/{lead}', [CallingController::class, 'update']);
+    Route::get('/calling/{lead}/history', [CallingController::class, 'history']);
+    Route::delete('/calling/{lead}', [CallingController::class, 'destroy']);
+
+        // Super Admin Calling Accounts Directory
+        Route::get('/admin/calling/accounts', [CallingController::class, 'accounts']);
+
+        // Super Admin Only Routes
     Route::middleware(EnsureSuperAdmin::class)->group(function () {
         Route::get('/whatsapp/settings', [WhatsappController::class, 'getSettings']);
         Route::put('/whatsapp/settings', [WhatsappController::class, 'updateSettings']);

@@ -2,6 +2,8 @@
 
 namespace Database\Seeders;
 
+use App\Models\CallingLead;
+use App\Models\CallingLog;
 use App\Models\Client;
 use App\Models\Plan;
 use App\Models\User;
@@ -105,11 +107,32 @@ class DatabaseSeeder extends Seeder
                     '12,000 Message Credits / Month',
                     '2,000 Messages / Day Limit',
                     'Priority Background Queue',
-                    'Full WhatsApp + SMS + Template Suite',
+                    'Telecalling CRM & Admin Notes Included',
                 ],
                 'is_trial' => false,
+                'has_calling' => true,
                 'is_active' => true,
                 'sort_order' => 4,
+            ],
+            [
+                'name' => 'Calling CRM Pro',
+                'slug' => 'calling-crm-pro',
+                'description' => 'Dedicated Telecalling Sheet, Call History & Admin Notes.',
+                'price_inr' => 1999,
+                'yearly_price_inr' => 19190,
+                'duration_days' => 30,
+                'total_credits' => 500,
+                'daily_limit' => 100,
+                'features' => [
+                    'Unlimited Calling Sheet Excel Import',
+                    'Live Call Status & Admin Notes Sync',
+                    'Full Call History Timeline & Exports',
+                    '500 Bonus WhatsApp Follow-Up Credits',
+                ],
+                'is_trial' => false,
+                'has_calling' => true,
+                'is_active' => true,
+                'sort_order' => 5,
             ],
         ];
 
@@ -269,6 +292,81 @@ class DatabaseSeeder extends Seeder
                 $log->created_at = $ts;
                 $log->updated_at = $ts;
                 $log->save();
+            }
+        }
+
+        // 8. Sample Calling CRM Leads & History
+        if (CallingLead::count() === 0) {
+            $sampleCallingLeads = [
+                [
+                    'name' => 'Rajesh Kumar',
+                    'phone' => '919811223344',
+                    'email' => 'rajesh@example.com',
+                    'call_status' => 'not_answered',
+                    'admin_note' => 'Call not answered — retry after 5 PM',
+                    'called_by' => 'Super Admin',
+                    'hours_ago' => 3,
+                ],
+                [
+                    'name' => 'Sunita Verma',
+                    'phone' => '919822334455',
+                    'email' => 'sunita@example.com',
+                    'call_status' => 'interested',
+                    'admin_note' => 'Interested in Standard Plan; requested pricing PDF on WhatsApp',
+                    'called_by' => 'Super Admin',
+                    'hours_ago' => 5,
+                ],
+                [
+                    'name' => 'Mahesh Patel',
+                    'phone' => '919833445566',
+                    'email' => null,
+                    'call_status' => 'callback',
+                    'admin_note' => 'Asked for a callback tomorrow at 11:00 AM',
+                    'called_by' => 'Super Admin',
+                    'hours_ago' => 8,
+                ],
+                [
+                    'name' => 'Deepika Joshi',
+                    'phone' => '919844556677',
+                    'email' => 'deepika@example.com',
+                    'call_status' => 'busy',
+                    'admin_note' => 'Number busy on another call',
+                    'called_by' => 'Super Admin',
+                    'hours_ago' => 12,
+                ],
+                [
+                    'name' => 'Aakash Sharma',
+                    'phone' => '919855667788',
+                    'email' => 'aakash@example.com',
+                    'call_status' => 'pending',
+                    'admin_note' => null,
+                    'called_by' => null,
+                    'hours_ago' => null,
+                ],
+            ];
+
+            foreach ($sampleCallingLeads as $item) {
+                $calledAt = $item['hours_ago'] !== null ? Carbon::now()->subHours($item['hours_ago']) : null;
+                $lead = CallingLead::create([
+                    'user_id' => $customer->id,
+                    'name' => $item['name'],
+                    'phone' => $item['phone'],
+                    'email' => $item['email'],
+                    'call_status' => $item['call_status'],
+                    'admin_note' => $item['admin_note'],
+                    'called_by' => $item['called_by'],
+                    'last_called_at' => $calledAt,
+                ]);
+
+                if ($calledAt !== null) {
+                    CallingLog::create([
+                        'calling_lead_id' => $lead->id,
+                        'user_id' => $admin->id,
+                        'updated_by_name' => 'Super Admin',
+                        'status' => $item['call_status'],
+                        'note' => $item['admin_note'],
+                    ]);
+                }
             }
         }
     }

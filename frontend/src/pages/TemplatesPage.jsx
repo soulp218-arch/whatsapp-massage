@@ -304,7 +304,7 @@ export default function TemplatesPage({ notify, askConfirm }) {
                 <button
                   type="button"
                   onClick={() =>
-                    navigate('/compose', {
+                    navigate('/whatsapp', {
                       state: {
                         mode: 'template',
                         templateName: tpl.name,

@@ -14,6 +14,32 @@ class WhatsappService
     {
     }
 
+    private function resolveSettingsForClient(Client $client): WhatsappSetting
+    {
+        $master = WhatsappSetting::current();
+        $conn = $client->user?->apiConnection;
+        if (! $conn || $conn->mode !== 'custom') {
+            return $master;
+        }
+
+        $effective = $master->replicate();
+        if ($conn->whatsapp_provider === 'meta_cloud' && ! empty($conn->meta_phone_number_id) && ! empty($conn->meta_access_token)) {
+            $effective->provider = 'meta_cloud';
+            $effective->phone_number_id = $conn->meta_phone_number_id;
+            $effective->waba_id = $conn->meta_waba_id;
+            $effective->access_token = $conn->meta_access_token;
+        } elseif ($conn->whatsapp_provider === 'custom' && ! empty($conn->custom_api_url)) {
+            $effective->provider = 'custom';
+            $effective->api_url = $conn->custom_api_url;
+            $effective->access_token = $conn->custom_api_token;
+        } elseif ($conn->whatsapp_provider === 'msg91' && ! empty($conn->custom_api_token)) {
+            $effective->provider = 'msg91';
+            $effective->access_token = $conn->custom_api_token;
+        }
+
+        return $effective;
+    }
+
     public function normalizePhone(string $phone, string $defaultCountryCode = '91'): string
     {
         $digits = preg_replace('/\D+/', '', $phone) ?? '';
@@ -46,7 +72,7 @@ class WhatsappService
         ?string $templateName = null,
         ?string $templateLang = null
     ): WhatsappLog {
-        $settings = WhatsappSetting::current();
+        $settings = $this->resolveSettingsForClient($client);
         $phone = $this->normalizePhone($client->phone, $settings->default_country_code ?? '91');
         $message = $this->renderTemplate($rawMessage, $client);
         $mediaUrl = $mediaUrl ? trim($mediaUrl) : null;

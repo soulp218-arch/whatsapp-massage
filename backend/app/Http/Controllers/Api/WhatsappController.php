@@ -210,8 +210,27 @@ class WhatsappController extends Controller
             }
         }
 
+        if ($search = trim((string) $request->query('search', ''))) {
+            $query->where(function ($q) use ($search) {
+                $q->where('client_name', 'like', "%{$search}%")
+                    ->orWhere('phone', 'like', "%{$search}%")
+                    ->orWhere('message', 'like', "%{$search}%");
+            });
+        }
+
+        $perPage = min(max($request->integer('per_page', 25), 1), 200);
+        $paginator = $query->paginate($perPage);
+
         return response()->json([
-            'data' => $query->limit(100)->get(),
+            'data' => $paginator->items(),
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem() ?? 0,
+                'to' => $paginator->lastItem() ?? 0,
+            ],
         ]);
     }
 
@@ -230,6 +249,9 @@ class WhatsappController extends Controller
             'provider' => ['required', Rule::in(['test', 'meta_cloud', 'msg91', 'custom'])],
             'api_url' => ['nullable', 'url', 'max:500'],
             'phone_number_id' => ['nullable', 'string', 'max:100'],
+            'meta_app_id' => ['nullable', 'string', 'max:100'],
+            'meta_app_secret' => ['nullable', 'string', 'max:500'],
+            'meta_config_id' => ['nullable', 'string', 'max:100'],
             'access_token' => ['nullable', 'string', 'max:2000'],
             'default_country_code' => ['required', 'string', 'max:10'],
             'quick_message' => ['required', 'string', 'max:4096'],
@@ -246,10 +268,14 @@ class WhatsappController extends Controller
         ]);
 
         $settings = WhatsappSetting::current();
-        $data = collect($validated)->except(['access_token', 'sms_api_key', 'razorpay_key_secret'])->toArray();
+        $data = collect($validated)->except(['access_token', 'meta_app_secret', 'sms_api_key', 'razorpay_key_secret'])->toArray();
 
         if (! empty($validated['access_token'])) {
             $data['access_token'] = $validated['access_token'];
+        }
+
+        if (! empty($validated['meta_app_secret'])) {
+            $data['meta_app_secret'] = $validated['meta_app_secret'];
         }
 
         if (! empty($validated['sms_api_key'])) {
@@ -323,6 +349,7 @@ class WhatsappController extends Controller
             'api_url' => $settings->api_url ?? '',
             'phone_number_id' => $settings->phone_number_id ?? '',
             'meta_app_id' => $settings->meta_app_id ?? '',
+            'has_meta_app_secret' => ! empty($settings->meta_app_secret),
             'meta_config_id' => $settings->meta_config_id ?? '',
             'waba_id' => $settings->waba_id ?? '',
             'business_name' => $settings->business_name ?? '',

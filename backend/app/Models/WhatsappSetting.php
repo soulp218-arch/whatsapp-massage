@@ -11,6 +11,7 @@ class WhatsappSetting extends Model
         'api_url',
         'phone_number_id',
         'meta_app_id',
+        'meta_app_secret',
         'meta_config_id',
         'waba_id',
         'business_name',
@@ -32,6 +33,7 @@ class WhatsappSetting extends Model
 
     protected $hidden = [
         'access_token',
+        'meta_app_secret',
         'sms_api_key',
         'razorpay_key_secret',
     ];

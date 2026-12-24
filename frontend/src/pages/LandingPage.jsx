@@ -78,8 +78,26 @@ const FALLBACK_PLANS = [
       '12,000 Message Credits / Month',
       '2,000 Messages / Day Limit',
       'Priority Background Queue',
-      'Full WhatsApp + SMS + Template Suite',
+      'Telecalling CRM & Admin Notes Included',
     ],
+    has_calling: true,
+  },
+  {
+    id: 5,
+    name: 'Calling CRM Pro',
+    description: 'Dedicated Telecalling Sheet, Call History & Admin Notes.',
+    price_inr: 1999,
+    yearly_price_inr: 19190,
+    duration_days: 30,
+    total_credits: 500,
+    daily_limit: 100,
+    features: [
+      'Unlimited Calling Sheet Excel Import',
+      'Live Call Status & Admin Notes Sync',
+      'Full Call History Timeline & Exports',
+      '500 Bonus WhatsApp Follow-Up Credits',
+    ],
+    has_calling: true,
   },
 ];
 
@@ -107,6 +125,14 @@ const USE_CASES = [
     desc: 'Send appointment reminders on WhatsApp, with automatic Normal SMS fallback for non-WhatsApp numbers.',
     sample: 'Hi Amit, reminder for your appointment tomorrow at 11:00 AM. Reply YES to confirm.',
     badge: '99.4% Reach Guaranteed',
+  },
+  {
+    id: 'calling',
+    label: 'Telecalling & Sales Teams',
+    title: 'Calling Sheet & Live Admin Notes',
+    desc: 'Upload calling Excel sheets, let callers mark Connected / Not Answered / Callback, and sync live remarks back to your dashboard.',
+    sample: 'Status: Callback • Note by Caller: Asked for callback tomorrow at 11:00 AM.',
+    badge: 'Real-Time Call Sync',
   },
 ];
 
@@ -144,6 +170,10 @@ const FAQS = [
   {
     q: 'Can I upload Excel (.xlsx) sheets and export Sent vs Not Sent?',
     a: 'Yes! Upload any .xlsx, .xls, or .csv sheet with Name, Mobile Number, and optional Email. You can filter by Sent, Not Sent, or Failed and export separate Excel sheets.',
+  },
+  {
+    q: 'How does the Telecalling CRM & Admin Notes module work?',
+    a: 'Upload your calling Excel sheet in the Calling CRM tab. Callers and Admins can dial leads, mark outcomes (Connected, Not Answered, Busy, Callback, Interested), and add notes that appear live on your account with full call history.',
   },
 ];
 
@@ -966,7 +996,7 @@ export default function LandingPage() {
             </div>
           </div>
 
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-6">
             {plans.map((plan, idx) => {
               const isPopular = idx === 1;
               const yearlyTotal = plan.yearly_price_inr ?? Math.round(plan.price_inr * 12 * 0.8);
@@ -990,13 +1020,20 @@ export default function LandingPage() {
                   }`}
                 >
                   <div className="space-y-4">
-                    <div className="flex items-center justify-between">
+                    <div className="flex items-center justify-between gap-2">
                       <h3 className="text-lg font-bold">{plan.name}</h3>
-                      {isPopular && (
-                        <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-400/20 text-emerald-300">
-                          Most Popular
-                        </span>
-                      )}
+                      <div className="flex items-center gap-1.5">
+                        {plan.has_calling && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-sky-400/20 text-sky-400">
+                            Calling CRM
+                          </span>
+                        )}
+                        {isPopular && (
+                          <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-400/20 text-emerald-300">
+                            Most Popular
+                          </span>
+                        )}
+                      </div>
                     </div>
                     <p className={`text-xs ${isPopular && !isDark ? 'text-emerald-100/80' : mutedText}`}>
                       {plan.description}

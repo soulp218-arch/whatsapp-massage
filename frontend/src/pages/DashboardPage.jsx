@@ -357,45 +357,30 @@ export default function DashboardPage({ user }) {
             </Link>
 
             <Link
-              to="/compose"
+              to="/whatsapp"
               className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-sky-200 hover:shadow-xs transition"
             >
               <div className="p-2.5 rounded-xl bg-sky-50 text-sky-600">
                 <Send className="w-4 h-4" />
               </div>
               <div>
-                <p className="text-sm font-semibold text-slate-800">Send WhatsApp Post</p>
-                <p className="text-xs text-slate-400">1-click bulk broadcast</p>
+                <p className="text-sm font-semibold text-slate-800">Send WhatsApp</p>
+                <p className="text-xs text-slate-400">Posts &amp; Meta templates</p>
               </div>
             </Link>
 
-            {isSuperAdmin ? (
-              <Link
-                to="/settings"
-                className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-indigo-200 hover:shadow-xs transition"
-              >
-                <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
-                  <Settings className="w-4 h-4" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-slate-800">Master API Settings</p>
-                  <p className="text-xs text-slate-400">WhatsApp, SMS &amp; Razorpay</p>
-                </div>
-              </Link>
-            ) : (
-              <Link
-                to="/templates"
-                className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-indigo-200 hover:shadow-xs transition"
-              >
-                <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
-                  <FileCode2 className="w-4 h-4" />
-                </div>
-                <div>
-                  <p className="text-sm font-semibold text-slate-800">Create Template</p>
-                  <p className="text-xs text-slate-400">Build WhatsApp templates</p>
-                </div>
-              </Link>
-            )}
+            <Link
+              to="/sms"
+              className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-indigo-200 hover:shadow-xs transition"
+            >
+              <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
+                <FileCode2 className="w-4 h-4" />
+              </div>
+              <div>
+                <p className="text-sm font-semibold text-slate-800">Send Normal SMS</p>
+                <p className="text-xs text-slate-400">Direct text messages</p>
+              </div>
+            </Link>
           </div>
         </div>
 

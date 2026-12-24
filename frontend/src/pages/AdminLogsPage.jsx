@@ -1,30 +1,61 @@
 import { useEffect, useState } from 'react';
-import { RefreshCw } from 'lucide-react';
+import { RefreshCw, Search } from 'lucide-react';
 import api from '../api/axios';
+import Pagination from '../components/Pagination';
 
 export default function AdminLogsPage() {
   const [logs, setLogs] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(25);
   const [channel, setChannel] = useState('');
   const [status, setStatus] = useState('');
+  const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
-  const fetchLogs = () => {
+  const fetchLogs = (targetPage = page, targetPerPage = perPage) => {
     setLoading(true);
     api
-      .get('/admin/logs', { params: { channel, status } })
-      .then((res) => setLogs(res.data.data || []))
+      .get('/admin/logs', {
+        params: {
+          channel,
+          status,
+          search: search.trim(),
+          page: targetPage,
+          per_page: targetPerPage,
+        },
+      })
+      .then((res) => {
+        setLogs(res.data.data || []);
+        setPagination(res.data.pagination || null);
+      })
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
-    fetchLogs();
-  }, [channel, status]);
+    const t = setTimeout(() => {
+      setPage(1);
+      fetchLogs(1, perPage);
+    }, 250);
+    return () => clearTimeout(t);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [channel, status, search, perPage]);
 
   return (
     <div className="space-y-4">
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <h3 className="text-sm font-bold text-slate-900">Platform-Wide Activity Logs</h3>
+          <div className="relative">
+            <Search className="w-3.5 h-3.5 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <input
+              type="text"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Search name, phone, msg..."
+              className="pl-8 pr-3 py-1.5 text-sm border border-slate-200 rounded-xl bg-white"
+            />
+          </div>
           <select
             value={channel}
             onChange={(e) => setChannel(e.target.value)}
@@ -46,7 +77,7 @@ export default function AdminLogsPage() {
           </select>
         </div>
         <button
-          onClick={fetchLogs}
+          onClick={() => fetchLogs(page, perPage)}
           className="inline-flex items-center gap-1.5 px-3 py-1.5 text-sm rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700"
         >
           <RefreshCw className="w-4 h-4" />
@@ -124,6 +155,17 @@ export default function AdminLogsPage() {
             </tbody>
           </table>
         </div>
+        <Pagination
+          pagination={pagination}
+          onPageChange={(nextPage) => {
+            setPage(nextPage);
+            fetchLogs(nextPage, perPage);
+          }}
+          onPerPageChange={(nextPerPage) => {
+            setPerPage(nextPerPage);
+            setPage(1);
+          }}
+        />
       </div>
     </div>
   );

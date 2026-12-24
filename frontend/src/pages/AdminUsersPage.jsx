@@ -1,9 +1,13 @@
 import { useEffect, useState } from 'react';
 import { Search, ShieldBan, ShieldCheck, Gift, X } from 'lucide-react';
 import api from '../api/axios';
+import Pagination from '../components/Pagination';
 
 export default function AdminUsersPage({ notify }) {
   const [users, setUsers] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(25);
   const [plans, setPlans] = useState([]);
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
@@ -11,20 +15,28 @@ export default function AdminUsersPage({ notify }) {
   const [planId, setPlanId] = useState('');
   const [bonusCredits, setBonusCredits] = useState('');
 
-  const fetchAll = () => {
+  const fetchAll = (targetPage = page, targetPerPage = perPage) => {
     setLoading(true);
-    Promise.all([api.get('/admin/users', { params: { search } }), api.get('/admin/plans')])
+    Promise.all([
+      api.get('/admin/users', { params: { search, page: targetPage, per_page: targetPerPage } }),
+      api.get('/admin/plans'),
+    ])
       .then(([uRes, pRes]) => {
         setUsers(uRes.data.data || []);
+        setPagination(uRes.data.pagination || null);
         setPlans(pRes.data.data || []);
       })
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
-    const t = setTimeout(fetchAll, 250);
+    const t = setTimeout(() => {
+      setPage(1);
+      fetchAll(1, perPage);
+    }, 250);
     return () => clearTimeout(t);
-  }, [search]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, perPage]);
 
   const handleToggleBlock = async (user) => {
     try {
@@ -166,6 +178,17 @@ export default function AdminUsersPage({ notify }) {
             </tbody>
           </table>
         </div>
+        <Pagination
+          pagination={pagination}
+          onPageChange={(nextPage) => {
+            setPage(nextPage);
+            fetchAll(nextPage, perPage);
+          }}
+          onPerPageChange={(nextPerPage) => {
+            setPerPage(nextPerPage);
+            setPage(1);
+          }}
+        />
       </div>
 
       {selectedUser && (

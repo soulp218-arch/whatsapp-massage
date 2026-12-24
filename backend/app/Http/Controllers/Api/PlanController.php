@@ -36,6 +36,7 @@ class PlanController extends Controller
             'daily_limit' => ['required', 'integer', 'min:1'],
             'features' => ['nullable', 'array'],
             'is_trial' => ['nullable', 'boolean'],
+            'has_calling' => ['nullable', 'boolean'],
             'is_active' => ['nullable', 'boolean'],
             'sort_order' => ['nullable', 'integer'],
         ]);
@@ -44,6 +45,7 @@ class PlanController extends Controller
             ...$validated,
             'slug' => Str::slug($validated['name']) . '-' . Str::random(4),
             'is_trial' => (bool) ($validated['is_trial'] ?? false),
+            'has_calling' => (bool) ($validated['has_calling'] ?? false),
             'is_active' => (bool) ($validated['is_active'] ?? true),
             'sort_order' => $validated['sort_order'] ?? 10,
         ]);
@@ -66,6 +68,7 @@ class PlanController extends Controller
             'daily_limit' => ['required', 'integer', 'min:1'],
             'features' => ['nullable', 'array'],
             'is_trial' => ['nullable', 'boolean'],
+            'has_calling' => ['nullable', 'boolean'],
             'is_active' => ['nullable', 'boolean'],
             'sort_order' => ['nullable', 'integer'],
         ]);

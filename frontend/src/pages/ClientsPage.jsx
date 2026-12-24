@@ -15,6 +15,7 @@ import {
   Smartphone,
 } from 'lucide-react';
 import api from '../api/axios';
+import Pagination from '../components/Pagination';
 
 const emptyForm = {
   name: '',
@@ -28,6 +29,9 @@ const emptyForm = {
 export default function ClientsPage({ notify, askConfirm }) {
   const navigate = useNavigate();
   const [clients, setClients] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(25);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('');
@@ -49,7 +53,7 @@ export default function ClientsPage({ notify, askConfirm }) {
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState(null);
 
-  const fetchClients = () => {
+  const fetchClients = (targetPage = page, targetPerPage = perPage) => {
     setLoading(true);
     api
       .get('/clients', {
@@ -57,17 +61,27 @@ export default function ClientsPage({ notify, askConfirm }) {
           search,
           status: statusFilter,
           send_status: sendStatusFilter,
+          page: targetPage,
+          per_page: targetPerPage,
         },
       })
-      .then((res) => setClients(res.data.data || []))
+      .then((res) => {
+        setClients(res.data.data || []);
+        setPagination(res.data.pagination || null);
+        setSelectedIds([]);
+      })
       .catch(() => notify('error', 'Failed to load clients'))
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
-    const timer = setTimeout(fetchClients, 250);
+    const timer = setTimeout(() => {
+      setPage(1);
+      fetchClients(1, perPage);
+    }, 250);
     return () => clearTimeout(timer);
-  }, [search, statusFilter, sendStatusFilter]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [search, statusFilter, sendStatusFilter, perPage]);
 
   const toggleSelect = (id) => {
     setSelectedIds((prev) =>
@@ -329,21 +343,28 @@ export default function ClientsPage({ notify, askConfirm }) {
             <button
               onClick={handleBulkDelete}
               disabled={bulkDeleting}
-              className="inline-flex items-center gap-2 px-4 py-1.5 text-sm font-medium rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white"
+              className="inline-flex items-center gap-2 px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-rose-600 hover:bg-rose-700 disabled:opacity-60 text-white cursor-pointer"
             >
               {bulkDeleting ? (
-                <Loader2 className="w-4 h-4 animate-spin" />
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
               ) : (
-                <Trash2 className="w-4 h-4" />
+                <Trash2 className="w-3.5 h-3.5" />
               )}
               {bulkDeleting ? 'Deleting...' : 'Delete Selected'}
             </button>
             <button
-              onClick={() => navigate('/compose', { state: { selectedIds } })}
-              className="inline-flex items-center gap-2 px-4 py-1.5 text-sm font-medium rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
+              onClick={() => navigate('/sms', { state: { selectedIds } })}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 text-white cursor-pointer"
             >
-              <Send className="w-4 h-4" />
-              Send Post / Message to Selected
+              <Smartphone className="w-3.5 h-3.5" />
+              Send SMS
+            </button>
+            <button
+              onClick={() => navigate('/whatsapp', { state: { selectedIds } })}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
+            >
+              <Send className="w-3.5 h-3.5" />
+              Send WhatsApp
             </button>
           </div>
         </div>
@@ -366,7 +387,7 @@ export default function ClientsPage({ notify, askConfirm }) {
                 <th className="px-4 py-3">Client</th>
                 <th className="px-4 py-3">WhatsApp Phone</th>
                 <th className="px-4 py-3">Status</th>
-                <th className="px-4 py-3 text-right">1-Click Send &amp; Actions</th>
+                <th className="px-4 py-3 text-right">Actions</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100">
@@ -427,41 +448,15 @@ export default function ClientsPage({ notify, askConfirm }) {
                     <td className="px-4 py-3">
                       <div className="flex items-center justify-end gap-2">
                         <button
-                          onClick={() => handleQuickSend(client)}
-                          disabled={sendingId === client.id}
-                          title="1-Click Send WhatsApp Message"
-                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium bg-emerald-600 hover:bg-emerald-700 disabled:opacity-60 text-white"
-                        >
-                          {sendingId === client.id ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Send className="w-3.5 h-3.5" />
-                          )}
-                          1-Click Send
-                        </button>
-                        <button
-                          onClick={() => handleQuickSms(client)}
-                          disabled={sendingSmsId === client.id}
-                          title="Send Normal Text Message (SMS)"
-                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-sky-200 bg-sky-50 hover:bg-sky-100 disabled:opacity-60 text-sky-700"
-                        >
-                          {sendingSmsId === client.id ? (
-                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                          ) : (
-                            <Smartphone className="w-3.5 h-3.5" />
-                          )}
-                          SMS
-                        </button>
-                        <button
                           onClick={() => openEdit(client)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700"
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
                           title="Edit"
                         >
                           <Pencil className="w-4 h-4" />
                         </button>
                         <button
                           onClick={() => handleDelete(client)}
-                          className="p-1.5 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600"
+                          className="p-1.5 rounded-lg text-slate-500 hover:bg-rose-50 hover:text-rose-600 cursor-pointer"
                           title="Delete"
                         >
                           <Trash2 className="w-4 h-4" />
@@ -474,6 +469,17 @@ export default function ClientsPage({ notify, askConfirm }) {
             </tbody>
           </table>
         </div>
+        <Pagination
+          pagination={pagination}
+          onPageChange={(nextPage) => {
+            setPage(nextPage);
+            fetchClients(nextPage, perPage);
+          }}
+          onPerPageChange={(nextPerPage) => {
+            setPerPage(nextPerPage);
+            setPage(1);
+          }}
+        />
       </div>
 
       {/* Add/Edit Modal */}

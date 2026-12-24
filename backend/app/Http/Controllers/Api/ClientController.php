@@ -49,6 +49,23 @@ class ClientController extends Controller
             }
         }
 
+        if ($request->filled('per_page') && $request->query('per_page') !== 'all') {
+            $perPage = min(max($request->integer('per_page', 25), 1), 200);
+            $paginator = $query->paginate($perPage);
+
+            return response()->json([
+                'data' => $paginator->items(),
+                'pagination' => [
+                    'current_page' => $paginator->currentPage(),
+                    'last_page' => $paginator->lastPage(),
+                    'per_page' => $paginator->perPage(),
+                    'total' => $paginator->total(),
+                    'from' => $paginator->firstItem() ?? 0,
+                    'to' => $paginator->lastItem() ?? 0,
+                ],
+            ]);
+        }
+
         return response()->json([
             'data' => $query->get(),
         ]);
@@ -200,6 +217,7 @@ class ClientController extends Controller
         $updated = 0;
         $skipped = 0;
         $errors = [];
+        $clientIds = [];
 
         foreach ($rows as $index => $rawRow) {
             $rowNumber = $index + 2;
@@ -255,9 +273,11 @@ class ClientController extends Controller
 
             if ($existing) {
                 $existing->update($payload);
+                $clientIds[] = $existing->id;
                 $updated++;
             } else {
-                Client::create($payload);
+                $created = Client::create($payload);
+                $clientIds[] = $created->id;
                 $imported++;
             }
         }
@@ -267,7 +287,59 @@ class ClientController extends Controller
             'imported' => $imported,
             'updated' => $updated,
             'skipped' => $skipped,
+            'client_ids' => array_values(array_unique($clientIds)),
             'errors' => array_slice($errors, 0, 10),
+        ]);
+    }
+
+    public function resolvePhones(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'phones' => ['required', 'array', 'min:1', 'max:2000'],
+            'phones.*' => ['required', 'string', 'max:30'],
+        ]);
+
+        $userId = $request->user()->id;
+        $clientIds = [];
+        $matched = 0;
+        $created = 0;
+
+        foreach ($validated['phones'] as $rawPhone) {
+            $phone = preg_replace('/[^\d+]/', '', trim($rawPhone)) ?? '';
+            $phone = ltrim($phone, '+');
+            if (strlen($phone) < 8) {
+                continue;
+            }
+
+            $client = Client::where('user_id', $userId)
+                ->where(function ($q) use ($phone) {
+                    $q->where('phone', $phone)
+                        ->orWhere('phone', 'like', '%' . substr($phone, -10));
+                })
+                ->first();
+
+            if ($client) {
+                $clientIds[] = $client->id;
+                $matched++;
+            } else {
+                $newClient = Client::create([
+                    'user_id' => $userId,
+                    'name' => 'Contact ' . substr($phone, -4),
+                    'phone' => $phone,
+                    'status' => 'active',
+                ]);
+                $clientIds[] = $newClient->id;
+                $created++;
+            }
+        }
+
+        $clientIds = array_values(array_unique($clientIds));
+
+        return response()->json([
+            'message' => count($clientIds) . " recipient(s) selected ({$matched} existing, {$created} new).",
+            'client_ids' => $clientIds,
+            'matched' => $matched,
+            'created' => $created,
         ]);
     }
 

@@ -129,7 +129,10 @@ class SuperAdminController extends Controller
             });
         }
 
-        $users = $query->get()->map(function (User $u) {
+        $perPage = min(max($request->integer('per_page', 25), 1), 100);
+        $paginator = $query->paginate($perPage);
+
+        $users = collect($paginator->items())->map(function (User $u) {
             return [
                 'id' => $u->id,
                 'name' => $u->name,
@@ -143,7 +146,17 @@ class SuperAdminController extends Controller
             ];
         });
 
-        return response()->json(['data' => $users]);
+        return response()->json([
+            'data' => $users,
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem() ?? 0,
+                'to' => $paginator->lastItem() ?? 0,
+            ],
+        ]);
     }
 
     public function toggleBlock(User $user): JsonResponse
@@ -211,8 +224,27 @@ class SuperAdminController extends Controller
             }
         }
 
+        if ($search = trim((string) $request->query('search', ''))) {
+            $query->where(function ($q) use ($search) {
+                $q->where('client_name', 'like', "%{$search}%")
+                    ->orWhere('phone', 'like', "%{$search}%")
+                    ->orWhere('message', 'like', "%{$search}%");
+            });
+        }
+
+        $perPage = min(max($request->integer('per_page', 25), 1), 200);
+        $paginator = $query->paginate($perPage);
+
         return response()->json([
-            'data' => $query->limit(150)->get(),
+            'data' => $paginator->items(),
+            'pagination' => [
+                'current_page' => $paginator->currentPage(),
+                'last_page' => $paginator->lastPage(),
+                'per_page' => $paginator->perPage(),
+                'total' => $paginator->total(),
+                'from' => $paginator->firstItem() ?? 0,
+                'to' => $paginator->lastItem() ?? 0,
+            ],
         ]);
     }
 }

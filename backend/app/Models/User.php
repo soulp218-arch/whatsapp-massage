@@ -65,6 +65,16 @@ class User extends Authenticatable
         return $this->hasMany(Client::class);
     }
 
+    public function callingLeads(): HasMany
+    {
+        return $this->hasMany(CallingLead::class);
+    }
+
+    public function apiConnection(): HasOne
+    {
+        return $this->hasOne(UserApiConnection::class);
+    }
+
     public function whatsappLogs(): HasMany
     {
         return $this->hasMany(WhatsappLog::class);

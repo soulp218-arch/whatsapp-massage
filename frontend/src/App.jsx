@@ -10,6 +10,9 @@ import LandingPage from './pages/LandingPage';
 import DashboardPage from './pages/DashboardPage';
 import ClientsPage from './pages/ClientsPage';
 import ComposePage from './pages/ComposePage';
+import SendSmsPage from './pages/SendSmsPage';
+import CallingPage from './pages/CallingPage';
+import MyApiPage from './pages/MyApiPage';
 import TemplatesPage from './pages/TemplatesPage';
 import LogsPage from './pages/LogsPage';
 import PlansPage from './pages/PlansPage';
@@ -264,12 +267,22 @@ export default function App() {
             path="/clients"
             element={<ClientsPage notify={notify} askConfirm={askConfirm} />}
           />
+          <Route path="/whatsapp" element={<ComposePage notify={notify} />} />
           <Route path="/compose" element={<ComposePage notify={notify} />} />
+          <Route path="/sms" element={<SendSmsPage notify={notify} />} />
+          <Route
+            path="/calling"
+            element={<CallingPage user={user} notify={notify} askConfirm={askConfirm} />}
+          />
           <Route
             path="/templates"
             element={<TemplatesPage notify={notify} askConfirm={askConfirm} />}
           />
           <Route path="/logs" element={<LogsPage notify={notify} />} />
+          <Route
+            path="/my-api"
+            element={<MyApiPage notify={notify} askConfirm={askConfirm} />}
+          />
           <Route
             path="/plans"
             element={
@@ -290,6 +303,16 @@ export default function App() {
             path="/admin/users"
             element={
               isSuperAdmin ? <AdminUsersPage notify={notify} /> : <Navigate to="/" replace />
+            }
+          />
+          <Route
+            path="/admin/calling"
+            element={
+              isSuperAdmin ? (
+                <CallingPage user={user} notify={notify} askConfirm={askConfirm} />
+              ) : (
+                <Navigate to="/" replace />
+              )
             }
           />
           <Route

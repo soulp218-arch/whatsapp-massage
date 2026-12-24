@@ -214,7 +214,7 @@ export default function PlansPage({ user, notify, onSubscriptionUpdated }) {
       </div>
 
       {/* Pricing Cards */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-5">
+      <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-5">
         {paidPlans.map((plan, idx) => {
           const isPopular = idx === 1;
           const isCurrent = subscription?.plan_id === plan.id && subscription?.status === 'active';
@@ -235,13 +235,20 @@ export default function PlansPage({ user, notify, onSubscriptionUpdated }) {
               }`}
             >
               <div className="space-y-4">
-                <div className="flex items-center justify-between">
+                <div className="flex items-center justify-between gap-2">
                   <h3 className="text-base font-bold text-slate-900">{plan.name}</h3>
-                  {isPopular && (
-                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">
-                      Most Popular
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1.5">
+                    {plan.has_calling && (
+                      <span className="px-2 py-0.5 rounded-full text-[10px] font-semibold bg-sky-50 text-sky-700">
+                        Calling CRM
+                      </span>
+                    )}
+                    {isPopular && (
+                      <span className="px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-50 text-emerald-700">
+                        Most Popular
+                      </span>
+                    )}
+                  </div>
                 </div>
 
                 <p className="text-xs text-slate-500">{plan.description}</p>

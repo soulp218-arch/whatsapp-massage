@@ -10,9 +10,25 @@ use Throwable;
 
 class SmsService
 {
+    private function resolveSettingsForClient(Client $client): WhatsappSetting
+    {
+        $master = WhatsappSetting::current();
+        $conn = $client->user?->apiConnection;
+        if (! $conn || $conn->mode !== 'custom' || $conn->sms_provider === 'none' || empty($conn->sms_api_key)) {
+            return $master;
+        }
+
+        $effective = $master->replicate();
+        $effective->sms_provider = $conn->sms_provider;
+        $effective->sms_api_key = $conn->sms_api_key;
+        $effective->sms_sender_id = $conn->sms_sender_id ?: $master->sms_sender_id;
+
+        return $effective;
+    }
+
     public function sendToClient(Client $client, string $rawMessage): WhatsappLog
     {
-        $settings = WhatsappSetting::current();
+        $settings = $this->resolveSettingsForClient($client);
         $digits = preg_replace('/\D+/', '', $client->phone) ?? '';
         if (str_starts_with($digits, '0')) {
             $digits = ltrim($digits, '0');

@@ -2,37 +2,47 @@ import { useEffect, useMemo, useState } from 'react';
 import * as XLSX from 'xlsx';
 import { RefreshCw, Send, Download, Search } from 'lucide-react';
 import api from '../api/axios';
+import Pagination from '../components/Pagination';
 
 export default function LogsPage({ notify }) {
   const [logs, setLogs] = useState([]);
+  const [pagination, setPagination] = useState(null);
+  const [page, setPage] = useState(1);
+  const [perPage, setPerPage] = useState(25);
   const [statusFilter, setStatusFilter] = useState('');
   const [channelFilter, setChannelFilter] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
-  const fetchLogs = () => {
+  const fetchLogs = (targetPage = page, targetPerPage = perPage) => {
     setLoading(true);
     api
       .get('/whatsapp/logs', {
-        params: { status: statusFilter, channel: channelFilter },
+        params: {
+          status: statusFilter,
+          channel: channelFilter,
+          search: search.trim(),
+          page: targetPage,
+          per_page: targetPerPage,
+        },
       })
-      .then((res) => setLogs(res.data.data || []))
+      .then((res) => {
+        setLogs(res.data.data || []);
+        setPagination(res.data.pagination || null);
+      })
       .finally(() => setLoading(false));
   };
 
   useEffect(() => {
-    fetchLogs();
-  }, [statusFilter, channelFilter]);
+    const timer = setTimeout(() => {
+      setPage(1);
+      fetchLogs(1, perPage);
+    }, 250);
+    return () => clearTimeout(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [statusFilter, channelFilter, search, perPage]);
 
-  const filteredLogs = useMemo(() => {
-    const q = search.trim().toLowerCase();
-    if (!q) return logs;
-    return logs.filter(
-      (log) =>
-        (log.client_name || '').toLowerCase().includes(q) ||
-        (log.phone || '').toLowerCase().includes(q)
-    );
-  }, [logs, search]);
+  const filteredLogs = useMemo(() => logs, [logs]);
 
   const handleExportExcel = () => {
     if (filteredLogs.length === 0) {
@@ -209,6 +219,17 @@ export default function LogsPage({ notify }) {
             </tbody>
           </table>
         </div>
+        <Pagination
+          pagination={pagination}
+          onPageChange={(nextPage) => {
+            setPage(nextPage);
+            fetchLogs(nextPage, perPage);
+          }}
+          onPerPageChange={(nextPerPage) => {
+            setPerPage(nextPerPage);
+            setPage(1);
+          }}
+        />
       </div>
     </div>
   );

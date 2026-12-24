@@ -14,6 +14,7 @@ import {
   X,
   FileCode2,
   CreditCard,
+  PhoneCall,
   ShieldCheck,
   UserCog,
   Layers,
@@ -48,16 +49,30 @@ export default function Layout({
       items: [{ to: '/clients', label: 'Clients & Import', icon: Users }],
     },
     {
-      title: 'CAMPAIGNS',
+      title: 'WHATSAPP',
       items: [
-        { to: '/compose', label: 'Send Post / Message', icon: Send },
+        { to: '/whatsapp', label: 'Send WhatsApp', icon: MessageSquare },
         { to: '/templates', label: 'Create Template', icon: FileCode2 },
-        { to: '/logs', label: 'Message Logs', icon: History },
       ],
     },
     {
-      title: 'BILLING',
-      items: [{ to: '/plans', label: 'Plans & Billing', icon: CreditCard }],
+      title: 'NORMAL SMS',
+      items: [{ to: '/sms', label: 'Send SMS', icon: Send }],
+    },
+    {
+      title: 'CALLING CRM',
+      items: [{ to: '/calling', label: 'Calling Sheet & Notes', icon: PhoneCall }],
+    },
+    {
+      title: 'REPORTS',
+      items: [{ to: '/logs', label: 'Message Logs', icon: History }],
+    },
+    {
+      title: 'BILLING & API',
+      items: [
+        { to: '/my-api', label: 'My API & Connect', icon: Settings },
+        { to: '/plans', label: 'Plans & Billing', icon: CreditCard },
+      ],
     },
   ];
 
@@ -67,6 +82,7 @@ export default function Layout({
       items: [
         { to: '/admin', label: 'Admin Overview', icon: ShieldCheck, end: true },
         { to: '/admin/users', label: 'Users & Activity', icon: UserCog },
+        { to: '/admin/calling', label: 'Calling Desk', icon: PhoneCall },
         { to: '/admin/plans', label: 'Manage Plans', icon: Layers },
         { to: '/admin/logs', label: 'Platform Logs', icon: Activity },
       ],

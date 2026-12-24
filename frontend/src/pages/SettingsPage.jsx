@@ -20,6 +20,7 @@ export default function SettingsPage({ notify, askConfirm, onSettingsSaved }) {
     api_url: '',
     phone_number_id: '',
     meta_app_id: '',
+    meta_app_secret: '',
     meta_config_id: '',
     waba_id: '',
     business_name: '',
@@ -51,6 +52,7 @@ export default function SettingsPage({ notify, askConfirm, onSettingsSaved }) {
   const [connecting, setConnecting] = useState(false);
   const [connectForm, setConnectForm] = useState({
     meta_app_id: '',
+    meta_app_secret: '',
     meta_config_id: '',
     waba_id: '',
     phone_number_id: '',
@@ -117,6 +119,35 @@ export default function SettingsPage({ notify, askConfirm, onSettingsSaved }) {
     }
   };
 
+  const handleSaveMetaAppKeys = async () => {
+    if (!connectForm.meta_app_id.trim() || !connectForm.meta_config_id.trim()) {
+      notify('error', 'Enter Meta App ID and Embedded Signup Config ID first.');
+      return;
+    }
+    setConnecting(true);
+    try {
+      const payload = {
+        provider: form.provider || 'test',
+        default_country_code: form.default_country_code || '91',
+        quick_message:
+          form.quick_message ||
+          'Hello {{name}}, thanks for connecting with us! Here is our latest update.',
+        meta_app_id: connectForm.meta_app_id.trim(),
+        meta_config_id: connectForm.meta_config_id.trim(),
+      };
+      if (connectForm.meta_app_secret.trim()) {
+        payload.meta_app_secret = connectForm.meta_app_secret.trim();
+      }
+      const res = await api.put('/whatsapp/settings', payload);
+      applySettings(res.data.data);
+      notify('success', 'Meta Embedded Signup keys saved! Now enabled for Admin & all Customers.');
+    } catch (err) {
+      notify('error', err.response?.data?.message || 'Failed to save Meta App keys');
+    } finally {
+      setConnecting(false);
+    }
+  };
+
   const handleLaunchEmbeddedSignup = () => {
     if (!connectForm.meta_app_id.trim() || !connectForm.meta_config_id.trim()) {
       notify('error', 'Enter Meta App ID and Embedded Signup Config ID first.');
@@ -132,13 +163,26 @@ export default function SettingsPage({ notify, askConfirm, onSettingsSaved }) {
       });
 
       window.FB.login(
-        (response) => {
+        async (response) => {
           if (response.authResponse?.code) {
-            notify(
-              'success',
-              'Meta authorization completed! Paste your WABA ID, Phone Number ID & Token in Direct Connect to finalize.'
-            );
-            setConnectTab('manual');
+            try {
+              await api.post('/my-api/meta-embedded-callback', {
+                code: response.authResponse.code,
+                scope: 'admin',
+              });
+              const settingsRes = await api.get('/whatsapp/settings');
+              applySettings(settingsRes.data.data);
+              onSettingsSaved?.(settingsRes.data.data.provider);
+              setConnectModalOpen(false);
+              notify('success', 'Master WhatsApp Business Account connected in 1 click!');
+            } catch (err) {
+              notify(
+                'info',
+                err.response?.data?.message ||
+                  'Meta authorization completed! Save Meta App Secret or paste WABA ID, Phone Number ID & Token in Direct Connect.'
+              );
+              setConnectTab('manual');
+            }
           } else {
             notify('error', 'Meta Embedded Signup was cancelled or not authorized.');
           }
@@ -757,14 +801,40 @@ export default function SettingsPage({ notify, askConfirm, onSettingsSaved }) {
                   />
                 </div>
 
-                <button
-                  type="button"
-                  onClick={handleLaunchEmbeddedSignup}
-                  className="w-full py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
-                >
-                  <ExternalLink className="w-4 h-4" />
-                  Launch Meta Embedded Signup
-                </button>
+                <div>
+                  <label className="block text-xs font-semibold text-slate-700 mb-1">
+                    Meta App Secret (Required for 1-Click Auto Token Exchange)
+                  </label>
+                  <input
+                    type="password"
+                    value={connectForm.meta_app_secret}
+                    onChange={(e) =>
+                      setConnectForm({ ...connectForm, meta_app_secret: e.target.value })
+                    }
+                    placeholder="Paste Meta App Secret and click Save before launch"
+                    className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl"
+                  />
+                </div>
+
+                <div className="flex flex-col sm:flex-row gap-2.5">
+                  <button
+                    type="button"
+                    disabled={connecting}
+                    onClick={handleSaveMetaAppKeys}
+                    className="flex-1 py-2.5 rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-800 text-xs font-semibold inline-flex items-center justify-center gap-1.5 disabled:opacity-60"
+                  >
+                    <Save className="w-3.5 h-3.5 text-emerald-600" />
+                    Save Keys for Customers
+                  </button>
+                  <button
+                    type="button"
+                    onClick={handleLaunchEmbeddedSignup}
+                    className="flex-1 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Launch Meta Signup
+                  </button>
+                </div>
               </div>
             ) : (
               <form onSubmit={handleManualConnect} className="space-y-3">
