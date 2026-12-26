@@ -21,6 +21,7 @@ class SendWhatsappMessageJob implements ShouldQueue
         public readonly ?string $templateName = null,
         public readonly ?string $templateLang = null,
         public readonly string $channel = 'whatsapp',
+        public readonly bool $sendBodyParam = true,
     ) {
     }
 
@@ -41,7 +42,8 @@ class SendWhatsappMessageJob implements ShouldQueue
             $this->message,
             $this->mediaUrl,
             $this->templateName,
-            $this->templateLang
+            $this->templateLang,
+            $this->sendBodyParam
         );
     }
 }

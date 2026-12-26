@@ -70,7 +70,8 @@ class WhatsappService
         string $rawMessage,
         ?string $mediaUrl = null,
         ?string $templateName = null,
-        ?string $templateLang = null
+        ?string $templateLang = null,
+        bool $sendBodyParam = true
     ): WhatsappLog {
         $settings = $this->resolveSettingsForClient($client);
         $phone = $this->normalizePhone($client->phone, $settings->default_country_code ?? '91');
@@ -119,7 +120,8 @@ class WhatsappService
                     $type,
                     $templateName,
                     $templateLang,
-                    $logData
+                    $logData,
+                    $sendBodyParam
                 );
             } elseif ($settings->provider === 'msg91') {
                 $log = $this->sendViaMsg91WhatsApp(
@@ -131,7 +133,8 @@ class WhatsappService
                     $type,
                     $templateName,
                     $templateLang,
-                    $logData
+                    $logData,
+                    $sendBodyParam
                 );
             } elseif ($settings->provider === 'custom') {
                 $log = $this->sendViaCustomApi($settings, $phone, $message, $mediaUrl, $type, $logData);
@@ -167,7 +170,8 @@ class WhatsappService
         string $type,
         ?string $templateName,
         string $templateLang,
-        array $logData
+        array $logData,
+        bool $sendBodyParam = true
     ): WhatsappLog {
         if (empty($settings->phone_number_id) || empty($settings->access_token)) {
             return WhatsappLog::create([
@@ -187,18 +191,36 @@ class WhatsappService
             'type' => $type,
         ];
 
+        $imagePayload = null;
+        if ($mediaUrl) {
+            $localPath = $this->resolveLocalMediaPath($mediaUrl);
+            if ($localPath !== null) {
+                $mediaId = $this->uploadMediaToMeta($baseUrl, $settings->phone_number_id, $settings->access_token, $localPath);
+                if (! $mediaId) {
+                    return WhatsappLog::create([
+                        ...$logData,
+                        'status' => 'failed',
+                        'error_message' => 'Failed to upload local image to Meta Cloud API.',
+                    ]);
+                }
+                $imagePayload = ['id' => $mediaId];
+            } else {
+                $imagePayload = ['link' => $mediaUrl];
+            }
+        }
+
         if ($type === 'template' && $templateName) {
             $components = [];
-            if ($mediaUrl) {
+            if ($imagePayload) {
                 $components[] = [
                     'type' => 'header',
                     'parameters' => [
-                        ['type' => 'image', 'image' => ['link' => $mediaUrl]],
+                        ['type' => 'image', 'image' => $imagePayload],
                     ],
                 ];
             }
-            // Pass client name as {{1}} body parameter when custom body text is provided
-            if ($message !== '' && $templateName !== 'hello_world') {
+            // Pass client name as {{1}} body parameter when template expects a body variable
+            if ($sendBodyParam && $message !== '' && $templateName !== 'hello_world') {
                 $components[] = [
                     'type' => 'body',
                     'parameters' => [
@@ -212,9 +234,9 @@ class WhatsappService
                 'language' => ['code' => $templateLang],
                 ...($components ? ['components' => $components] : []),
             ];
-        } elseif ($type === 'image' && $mediaUrl) {
+        } elseif ($type === 'image' && $imagePayload) {
             $payload['image'] = [
-                'link' => $mediaUrl,
+                ...$imagePayload,
                 'caption' => $message,
             ];
         } else {
@@ -243,6 +265,42 @@ class WhatsappService
             'response_payload' => $response->body(),
             'error_message' => $response->json('error.message') ?? "HTTP {$response->status()}",
         ]);
+    }
+
+    private function resolveLocalMediaPath(string $mediaUrl): ?string
+    {
+        $path = parse_url($mediaUrl, PHP_URL_PATH);
+        if (! is_string($path) || ! preg_match('#/storage/media/([A-Za-z0-9._-]+)$#', $path, $matches)) {
+            return null;
+        }
+
+        $fullPath = storage_path('app/public/media/' . $matches[1]);
+        return is_file($fullPath) ? $fullPath : null;
+    }
+
+    private function uploadMediaToMeta(string $baseUrl, string $phoneNumberId, string $accessToken, string $filePath): ?string
+    {
+        $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
+        $mimeMap = [
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            'mp4' => 'video/mp4',
+            'pdf' => 'application/pdf',
+        ];
+        $mime = $mimeMap[$ext] ?? 'application/octet-stream';
+
+        $res = Http::withToken($accessToken)
+            ->timeout(30)
+            ->attach('file', fopen($filePath, 'r'), basename($filePath), ['Content-Type' => $mime])
+            ->post("{$baseUrl}/{$phoneNumberId}/media", [
+                'messaging_product' => 'whatsapp',
+                'type' => $mime,
+            ]);
+
+        return $res->successful() ? $res->json('id') : null;
     }
 
     private function sendViaCustomApi(
@@ -299,7 +357,8 @@ class WhatsappService
         string $type,
         ?string $templateName,
         string $templateLang,
-        array $logData
+        array $logData,
+        bool $sendBodyParam = true
     ): WhatsappLog {
         if (empty($settings->phone_number_id) || empty($settings->access_token)) {
             return WhatsappLog::create([

@@ -12,6 +12,7 @@ use App\Services\SmsService;
 use App\Services\WhatsappService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Validation\Rule;
 
 class WhatsappController extends Controller
@@ -39,6 +40,7 @@ class WhatsappController extends Controller
             'media_url' => ['nullable', 'url', 'max:1000'],
             'template_name' => ['nullable', 'string', 'max:255'],
             'template_lang' => ['nullable', 'string', 'max:20'],
+            'template_has_var' => ['nullable', 'boolean'],
         ]);
 
         $settings = WhatsappSetting::current();
@@ -73,7 +75,8 @@ class WhatsappController extends Controller
             $message,
             $mediaUrl,
             $templateName,
-            $templateLang
+            $templateLang,
+            $validated['template_has_var'] ?? true
         );
 
         if ($log->status !== 'failed') {
@@ -101,6 +104,7 @@ class WhatsappController extends Controller
             'media_url' => ['nullable', 'url', 'max:1000'],
             'template_name' => ['nullable', 'string', 'max:255'],
             'template_lang' => ['nullable', 'string', 'max:20'],
+            'template_has_var' => ['nullable', 'boolean'],
         ]);
 
         $settings = WhatsappSetting::current();
@@ -147,7 +151,8 @@ class WhatsappController extends Controller
                     $mediaUrl,
                     $templateName,
                     $templateLang,
-                    $channel
+                    $channel,
+                    $validated['template_has_var'] ?? true
                 );
             }
 
@@ -166,7 +171,14 @@ class WhatsappController extends Controller
         foreach ($clients as $client) {
             $log = $channel === 'sms'
                 ? $this->sms->sendToClient($client, $message)
-                : $this->whatsapp->sendToClient($client, $message, $mediaUrl, $templateName, $templateLang);
+                : $this->whatsapp->sendToClient(
+                    $client,
+                    $message,
+                    $mediaUrl,
+                    $templateName,
+                    $templateLang,
+                    $validated['template_has_var'] ?? true
+                );
 
             $logs[] = $log;
             if ($log->status === 'failed') {
@@ -339,6 +351,64 @@ class WhatsappController extends Controller
         return response()->json([
             'message' => 'WhatsApp Business Account disconnected.',
             'data' => $this->formatSettings($settings),
+        ]);
+    }
+
+    public function metaTemplates(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $master = WhatsappSetting::current();
+        $conn = $user->apiConnection;
+
+        $wabaId = $master->waba_id;
+        $accessToken = $master->access_token;
+        $baseUrl = rtrim($master->api_url ?: 'https://graph.facebook.com/v21.0', '/');
+
+        if ($conn && $conn->mode === 'custom' && $conn->whatsapp_provider === 'meta_cloud') {
+            $wabaId = $conn->meta_waba_id ?: $wabaId;
+            $accessToken = $conn->meta_access_token ?: $accessToken;
+        }
+
+        if (empty($wabaId) || empty($accessToken)) {
+            return response()->json([
+                'data' => [],
+                'message' => 'Meta WABA ID or Access Token is not configured.',
+            ]);
+        }
+
+        $res = Http::withToken($accessToken)
+            ->acceptJson()
+            ->timeout(15)
+            ->get("{$baseUrl}/{$wabaId}/message_templates", [
+                'limit' => 100,
+            ]);
+
+        if (! $res->successful()) {
+            return response()->json([
+                'data' => [],
+                'message' => $res->json('error.message') ?: 'Failed to fetch Meta templates.',
+            ], 422);
+        }
+
+        $templates = collect($res->json('data', []))->map(function ($tpl) {
+            $components = collect($tpl['components'] ?? []);
+            $body = $components->firstWhere('type', 'BODY');
+            $header = $components->firstWhere('type', 'HEADER');
+            $bodyText = (string) ($body['text'] ?? '');
+
+            return [
+                'name' => $tpl['name'] ?? '',
+                'language' => $tpl['language'] ?? 'en_US',
+                'status' => $tpl['status'] ?? '',
+                'category' => $tpl['category'] ?? '',
+                'body_text' => $bodyText,
+                'has_body_var' => str_contains($bodyText, '{{1}}'),
+                'has_header_image' => strtoupper((string) ($header['format'] ?? '')) === 'IMAGE',
+            ];
+        })->values();
+
+        return response()->json([
+            'data' => $templates,
         ]);
     }
 

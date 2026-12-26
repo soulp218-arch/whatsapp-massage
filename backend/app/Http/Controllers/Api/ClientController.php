@@ -211,6 +211,23 @@ class ClientController extends Controller
         return $this->importRows($rows, $request->user()->id);
     }
 
+    private function normalizeImportKey(string $key): string
+    {
+        $normalized = strtolower(trim($key));
+        $normalized = preg_replace('/[*.:_-]+/', ' ', $normalized) ?? $normalized;
+        return trim(preg_replace('/\s+/', ' ', $normalized) ?? $normalized);
+    }
+
+    private function pickFirstNonEmpty(array $assoc, array $candidates): ?string
+    {
+        foreach ($candidates as $candidate) {
+            if (isset($assoc[$candidate]) && $assoc[$candidate] !== '') {
+                return $assoc[$candidate];
+            }
+        }
+        return null;
+    }
+
     private function importRows(array $rows, int $userId): JsonResponse
     {
         $imported = 0;
@@ -223,43 +240,69 @@ class ClientController extends Controller
             $rowNumber = $index + 2;
             $assoc = [];
             foreach ($rawRow as $k => $v) {
-                $normalizedKey = strtolower(trim((string) $k));
-                $assoc[$normalizedKey] = is_scalar($v) ? trim((string) $v) : null;
+                $normalizedKey = $this->normalizeImportKey((string) $k);
+                $val = is_scalar($v) ? trim((string) $v) : '';
+                if ($normalizedKey !== '' && (! isset($assoc[$normalizedKey]) || $assoc[$normalizedKey] === '')) {
+                    $assoc[$normalizedKey] = $val;
+                }
             }
 
-            $name = $assoc['name']
-                ?? $assoc['client name']
-                ?? $assoc['client_name']
-                ?? $assoc['full name']
-                ?? $assoc['full_name']
-                ?? null;
+            $name = $this->pickFirstNonEmpty($assoc, [
+                'name',
+                'client name',
+                'client',
+                'full name',
+                'customer name',
+                'customer',
+                'contact name',
+                'first name',
+                'party name',
+                'lead name',
+                'person',
+                'user name',
+                'username',
+            ]);
 
-            $phone = $assoc['phone']
-                ?? $assoc['mobile']
-                ?? $assoc['mobile number']
-                ?? $assoc['mobile_number']
-                ?? $assoc['phone number']
-                ?? $assoc['phone_number']
-                ?? $assoc['whatsapp']
-                ?? $assoc['contact']
-                ?? null;
+            $phone = $this->pickFirstNonEmpty($assoc, [
+                'phone',
+                'mobile',
+                'mobile number',
+                'mobile no',
+                'phone number',
+                'phone no',
+                'whatsapp',
+                'whatsapp number',
+                'whatsapp no',
+                'contact',
+                'contact number',
+                'contact no',
+                'mob',
+                'mob no',
+                'tel',
+                'telephone',
+                'number',
+                'cell',
+                'ph',
+                'ph no',
+            ]);
 
-            if (empty($name) || empty($phone)) {
+            if ($name === null || $phone === null) {
                 $skipped++;
                 $errors[] = "Row {$rowNumber}: Name and Mobile Number are required.";
                 continue;
             }
 
-            $status = in_array(strtolower((string) ($assoc['status'] ?? 'active')), ['active', 'inactive'], true)
-                ? strtolower((string) ($assoc['status'] ?? 'active'))
-                : 'active';
+            $statusVal = strtolower((string) ($assoc['status'] ?? 'active'));
+            $status = in_array($statusVal, ['active', 'inactive'], true) ? $statusVal : 'active';
 
-            $email = $assoc['email']
-                ?? $assoc['e-mail']
-                ?? $assoc['email address']
-                ?? $assoc['email_address']
-                ?? $assoc['mail']
-                ?? null;
+            $email = $this->pickFirstNonEmpty($assoc, [
+                'email',
+                'e mail',
+                'email address',
+                'email id',
+                'mail',
+                'mail id',
+            ]);
 
             $existing = Client::where('user_id', $userId)->where('phone', $phone)->first();
             $payload = [

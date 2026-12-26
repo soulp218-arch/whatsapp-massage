@@ -49,6 +49,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::delete('/clients/{client}', [ClientController::class, 'destroy']);
 
     // Messaging & Logs (quota enforced for customers)
+    Route::get('/whatsapp/meta-templates', [WhatsappController::class, 'metaTemplates']);
     Route::post('/whatsapp/send/{client}', [WhatsappController::class, 'sendToClient']);
     Route::post('/whatsapp/send-bulk', [WhatsappController::class, 'sendBulk']);
     Route::get('/whatsapp/logs', [WhatsappController::class, 'logs']);

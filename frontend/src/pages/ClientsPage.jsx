@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import api from '../api/axios';
 import Pagination from '../components/Pagination';
+import { parseClientSheet } from '../utils/excelImport';
 
 const emptyForm = {
   name: '',
@@ -50,6 +51,8 @@ export default function ClientsPage({ notify, askConfirm }) {
   // Import modal
   const [importOpen, setImportOpen] = useState(false);
   const [importFile, setImportFile] = useState(null);
+  const [importPreview, setImportPreview] = useState(null);
+  const [columnMap, setColumnMap] = useState({ nameCol: -1, phoneCol: -1, emailCol: -1 });
   const [importing, setImporting] = useState(false);
   const [importResult, setImportResult] = useState(null);
 
@@ -204,28 +207,59 @@ export default function ClientsPage({ notify, askConfirm }) {
     }
   };
 
+  const handleImportFileChange = async (file) => {
+    setImportFile(file || null);
+    setImportResult(null);
+    setImportPreview(null);
+    setColumnMap({ nameCol: -1, phoneCol: -1, emailCol: -1 });
+    if (!file) return;
+
+    try {
+      const buffer = await file.arrayBuffer();
+      const parsed = parseClientSheet(buffer);
+      if (!parsed.dataRows.length) {
+        notify('error', 'Excel / CSV sheet is empty');
+        return;
+      }
+      setImportPreview(parsed);
+      setColumnMap(parsed.detected);
+    } catch {
+      notify('error', 'Unable to read Excel / CSV file');
+    }
+  };
+
   const handleImport = async (e) => {
     e.preventDefault();
-    if (!importFile) return;
+    if (!importFile || !importPreview) return;
+    if (columnMap.nameCol < 0 || columnMap.phoneCol < 0) {
+      notify('error', 'Please select both Name and Mobile Number columns');
+      return;
+    }
+
     setImporting(true);
     setImportResult(null);
 
     try {
-      const buffer = await importFile.arrayBuffer();
-      const workbook = XLSX.read(buffer, { type: 'array' });
-      const firstSheetName = workbook.SheetNames[0];
-      const sheet = workbook.Sheets[firstSheetName];
-      const rows = XLSX.utils.sheet_to_json(sheet, { defval: '', raw: false });
+      const rows = importPreview.dataRows
+        .map((row) => ({
+          name: String(row[columnMap.nameCol] ?? '').trim(),
+          phone: String(row[columnMap.phoneCol] ?? '').trim(),
+          ...(columnMap.emailCol >= 0
+            ? { email: String(row[columnMap.emailCol] ?? '').trim() }
+            : {}),
+        }))
+        .filter((r) => r.name !== '' || r.phone !== '');
 
       if (!rows.length) {
-        notify('error', 'Excel / CSV sheet is empty');
+        notify('error', 'No client rows found in the selected columns');
         setImporting(false);
         return;
       }
 
       const res = await api.post('/clients/import', { clients: rows });
       setImportResult(res.data);
-      notify('success', res.data.message);
+      const allSkipped = res.data.imported === 0 && res.data.updated === 0 && res.data.skipped > 0;
+      notify(allSkipped ? 'error' : 'success', res.data.message);
       fetchClients();
     } catch (err) {
       notify('error', err.response?.data?.message || 'Import failed');
@@ -307,6 +341,8 @@ export default function ClientsPage({ notify, askConfirm }) {
             onClick={() => {
               setImportResult(null);
               setImportFile(null);
+              setImportPreview(null);
+              setColumnMap({ nameCol: -1, phoneCol: -1, emailCol: -1 });
               setImportOpen(true);
             }}
             className="inline-flex items-center gap-2 px-3.5 py-2 text-sm font-medium rounded-xl border border-slate-200 bg-white hover:bg-slate-50 text-slate-700"
@@ -596,9 +632,84 @@ export default function ClientsPage({ notify, askConfirm }) {
                 type="file"
                 accept=".xlsx,.xls,.csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet,application/vnd.ms-excel,text/csv"
                 required
-                onChange={(e) => setImportFile(e.target.files?.[0] || null)}
+                onChange={(e) => handleImportFileChange(e.target.files?.[0] || null)}
                 className="block w-full text-sm text-slate-600 file:mr-3 file:py-2 file:px-4 file:rounded-xl file:border-0 file:text-xs file:font-medium file:bg-slate-100 file:text-slate-700 hover:file:bg-slate-200"
               />
+              {importPreview && (
+                <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5 text-xs">
+                  <div className="flex items-center justify-between text-slate-600">
+                    <span className="font-medium text-slate-800">
+                      {importPreview.dataRows.length} row{importPreview.dataRows.length === 1 ? '' : 's'} detected
+                    </span>
+                    {importPreview.hasHeader && importPreview.headerRowNumber > 1 && (
+                      <span className="text-[11px] text-slate-500">
+                        Header on row {importPreview.headerRowNumber}
+                      </span>
+                    )}
+                    {!importPreview.hasHeader && (
+                      <span className="text-[11px] text-amber-600 font-medium">No header row detected</span>
+                    )}
+                  </div>
+
+                  <div className="grid grid-cols-1 gap-2">
+                    <label className="flex items-center justify-between gap-2">
+                      <span className="text-slate-600 font-medium shrink-0">Name Column *</span>
+                      <select
+                        value={columnMap.nameCol}
+                        onChange={(e) => setColumnMap((m) => ({ ...m, nameCol: Number(e.target.value) }))}
+                        className="w-44 px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-800"
+                      >
+                        <option value={-1}>-- Select column --</option>
+                        {importPreview.headers.map((h, idx) => (
+                          <option key={idx} value={idx}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="flex items-center justify-between gap-2">
+                      <span className="text-slate-600 font-medium shrink-0">Mobile Column *</span>
+                      <select
+                        value={columnMap.phoneCol}
+                        onChange={(e) => setColumnMap((m) => ({ ...m, phoneCol: Number(e.target.value) }))}
+                        className="w-44 px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-800"
+                      >
+                        <option value={-1}>-- Select column --</option>
+                        {importPreview.headers.map((h, idx) => (
+                          <option key={idx} value={idx}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+
+                    <label className="flex items-center justify-between gap-2">
+                      <span className="text-slate-600 shrink-0">Email (Optional)</span>
+                      <select
+                        value={columnMap.emailCol}
+                        onChange={(e) => setColumnMap((m) => ({ ...m, emailCol: Number(e.target.value) }))}
+                        className="w-44 px-2 py-1 rounded-lg border border-slate-200 bg-white text-slate-800"
+                      >
+                        <option value={-1}>-- None --</option>
+                        {importPreview.headers.map((h, idx) => (
+                          <option key={idx} value={idx}>
+                            {h}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                  </div>
+
+                  {columnMap.nameCol >= 0 && columnMap.phoneCol >= 0 && importPreview.dataRows[0] && (
+                    <p className="text-[11px] text-slate-500 truncate pt-1 border-t border-slate-200">
+                      Sample: <span className="font-medium text-slate-700">{importPreview.dataRows[0][columnMap.nameCol] || '—'}</span>
+                      {' • '}
+                      <span className="font-medium text-slate-700">{importPreview.dataRows[0][columnMap.phoneCol] || '—'}</span>
+                    </p>
+                  )}
+                </div>
+              )}
               {importResult && (
                 <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
                   <p className="font-medium">{importResult.message}</p>
@@ -621,7 +732,7 @@ export default function ClientsPage({ notify, askConfirm }) {
                 </button>
                 <button
                   type="submit"
-                  disabled={importing || !importFile}
+                  disabled={importing || !importFile || !importPreview || columnMap.nameCol < 0 || columnMap.phoneCol < 0}
                   className="px-4 py-2 text-sm font-medium rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white disabled:opacity-60"
                 >
                   {importing ? 'Importing...' : 'Upload & Import'}
