@@ -35,10 +35,9 @@ class DashboardController extends Controller
         $inactiveClients = max(0, $totalClients - $activeClients);
 
         $sentLive = (clone $logQuery)->where('status', 'sent')->count();
-        $simulated = (clone $logQuery)->where('status', 'simulated')->count();
         $failed = (clone $logQuery)->where('status', 'failed')->count();
-        $totalMessages = $sentLive + $simulated + $failed;
-        $deliveredCount = $sentLive + $simulated;
+        $totalMessages = $sentLive + $failed;
+        $deliveredCount = $sentLive;
 
         $successRate = $totalMessages > 0
             ? (int) round(($deliveredCount / $totalMessages) * 100)
@@ -49,7 +48,7 @@ class DashboardController extends Controller
             $date = Carbon::today()->subDays($i);
             $daySent = (clone $logQuery)
                 ->whereDate('created_at', $date)
-                ->whereIn('status', ['sent', 'simulated'])
+                ->where('status', 'sent')
                 ->count();
             $dayFailed = (clone $logQuery)
                 ->whereDate('created_at', $date)
@@ -71,7 +70,6 @@ class DashboardController extends Controller
             'total_messages' => $totalMessages,
             'sent_messages' => $deliveredCount,
             'sent_live' => $sentLive,
-            'simulated_messages' => $simulated,
             'failed_messages' => $failed,
             'success_rate' => $successRate,
             'provider' => $settings->provider,

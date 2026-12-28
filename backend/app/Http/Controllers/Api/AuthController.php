@@ -32,13 +32,11 @@ class AuthController extends Controller
             'role' => 'customer',
         ]);
 
-        // Automatically activate 7-Day Free Trial
-        $this->quota->assignFreeTrial($user);
-
+        // Trial is NOT auto-claimed; user chooses API mode and claims 7-Day Trial after login.
         $token = $user->createToken('saas-token')->plainTextToken;
 
         return response()->json([
-            'message' => 'Account created! Your 7-Day Free Trial is now active.',
+            'message' => 'Account created! Choose your API mode and claim your 7-Day Free Trial.',
             'token' => $token,
             'user' => $this->formatUser($user),
             'subscription' => $this->quota->summary($user),

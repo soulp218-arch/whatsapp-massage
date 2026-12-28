@@ -19,8 +19,61 @@ import {
   ArrowLeft,
   Loader2,
   Upload,
+  RefreshCw,
+  Sparkles,
 } from 'lucide-react';
 import api from '../api/axios';
+
+const TEMPLATE_PRESETS = [
+  {
+    label: 'Welcome Offer',
+    name: 'welcome_offer',
+    category: 'MARKETING',
+    language: 'en_US',
+    body: 'Hello {{1}}, welcome to our store! Enjoy flat 20% OFF on your first order.',
+    footer: 'Reply STOP to opt out',
+  },
+  {
+    label: 'Festival Flash Sale',
+    name: 'festival_flash_sale',
+    category: 'MARKETING',
+    language: 'en_US',
+    body: 'Hi {{1}}, our Festive Flash Sale is LIVE now! Shop before midnight for exclusive savings.',
+    footer: 'Limited time offer',
+  },
+  {
+    label: 'Payment Reminder',
+    name: 'payment_reminder',
+    category: 'UTILITY',
+    language: 'en_US',
+    body: 'Dear {{1}}, this is a gentle reminder for your pending invoice. Please reply if you need assistance.',
+    footer: 'Thank you for your business',
+  },
+  {
+    label: 'Appointment Reminder',
+    name: 'appointment_reminder',
+    category: 'UTILITY',
+    language: 'en_US',
+    body: 'Hi {{1}}, reminder for your scheduled appointment tomorrow. Reply YES to confirm your slot.',
+    footer: 'We look forward to seeing you',
+  },
+  {
+    label: 'Order Shipped',
+    name: 'order_shipped',
+    category: 'UTILITY',
+    language: 'en_US',
+    body: 'Great news {{1}}! Your order has been dispatched and is on its way to you.',
+    footer: 'Track anytime on WhatsApp',
+  },
+  {
+    label: 'Customer Feedback',
+    name: 'customer_feedback',
+    category: 'MARKETING',
+    language: 'en_US',
+    body: 'Hi {{1}}, thank you for choosing us! We would love to hear your quick feedback on our service.',
+    footer: 'Your feedback helps us improve',
+  },
+];
 
 const INITIAL_FORM = {
   name: '',
@@ -43,6 +96,8 @@ export default function TemplatesPage({ notify, askConfirm }) {
   const [templates, setTemplates] = useState([]);
   const [loadingList, setLoadingList] = useState(true);
   const [saving, setSaving] = useState(false);
+  const [syncingMeta, setSyncingMeta] = useState(false);
+  const [submittingId, setSubmittingId] = useState(null);
   const [form, setForm] = useState(INITIAL_FORM);
   const [buttonMenuOpen, setButtonMenuOpen] = useState(false);
   const [uploadingMedia, setUploadingMedia] = useState(false);
@@ -174,6 +229,32 @@ export default function TemplatesPage({ notify, askConfirm }) {
     }
   };
 
+  const handleSyncFromMeta = async () => {
+    setSyncingMeta(true);
+    try {
+      const res = await api.post('/templates/sync-meta');
+      notify('success', res.data.message || 'Synced templates from Meta!');
+      fetchTemplates();
+    } catch (err) {
+      notify('error', err.response?.data?.message || 'Could not sync from Meta');
+    } finally {
+      setSyncingMeta(false);
+    }
+  };
+
+  const handleSubmitToMeta = async (id) => {
+    setSubmittingId(id);
+    try {
+      const res = await api.post(`/templates/${id}/submit-meta`);
+      notify('success', res.data.message || 'Template submitted to Meta!');
+      fetchTemplates();
+    } catch (err) {
+      notify('error', err.response?.data?.message || 'Meta submission failed');
+    } finally {
+      setSubmittingId(null);
+    }
+  };
+
   const handleDelete = (id) => {
     askConfirm({
       title: 'Delete Template',
@@ -215,6 +296,15 @@ export default function TemplatesPage({ notify, askConfirm }) {
         </div>
 
         <div className="flex items-center gap-2">
+          <button
+            type="button"
+            onClick={handleSyncFromMeta}
+            disabled={syncingMeta}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-xl border border-emerald-200 bg-emerald-50 hover:bg-emerald-100 text-emerald-700 disabled:opacity-60"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingMeta ? 'animate-spin' : ''}`} />
+            {syncingMeta ? 'Syncing...' : 'Sync from Meta'}
+          </button>
           {view === 'builder' ? (
             <button
               type="button"
@@ -274,6 +364,19 @@ export default function TemplatesPage({ notify, askConfirm }) {
                         <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-slate-100 text-slate-600">
                           {tpl.language}
                         </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${
+                            tpl.status === 'approved'
+                              ? 'bg-emerald-50 text-emerald-700'
+                              : tpl.status === 'pending'
+                                ? 'bg-amber-50 text-amber-700'
+                                : tpl.status === 'rejected'
+                                  ? 'bg-rose-50 text-rose-700'
+                                  : 'bg-slate-100 text-slate-600'
+                          }`}
+                        >
+                          {tpl.status || 'draft'}
+                        </span>
                         {tpl.is_limited_offer && (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-medium bg-amber-50 text-amber-700">
                             Offer
@@ -301,24 +404,41 @@ export default function TemplatesPage({ notify, askConfirm }) {
                   )}
                 </div>
 
-                <button
-                  type="button"
-                  onClick={() =>
-                    navigate('/whatsapp', {
-                      state: {
-                        mode: 'template',
-                        templateName: tpl.name,
-                        templateLang: tpl.language,
-                        message: tpl.body,
-                        mediaUrl: tpl.header_media_url || '',
-                      },
-                    })
-                  }
-                  className="w-full py-2 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
-                >
-                  <Send className="w-3.5 h-3.5" />
-                  Use in Compose
-                </button>
+                <div className="flex flex-wrap gap-2">
+                  {tpl.status !== 'approved' && (
+                    <button
+                      type="button"
+                      disabled={submittingId === tpl.id}
+                      onClick={() => handleSubmitToMeta(tpl.id)}
+                      className="flex-1 py-2 px-3 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition disabled:opacity-60"
+                    >
+                      {submittingId === tpl.id ? (
+                        <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                      ) : (
+                        <Upload className="w-3.5 h-3.5" />
+                      )}
+                      Submit to Meta
+                    </button>
+                  )}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      navigate('/campaigns/whatsapp', {
+                        state: {
+                          mode: 'template',
+                          templateName: tpl.name,
+                          templateLang: tpl.language,
+                          message: tpl.body,
+                          mediaUrl: tpl.header_media_url || '',
+                        },
+                      })
+                    }
+                    className="flex-1 py-2 px-3 rounded-xl bg-emerald-50 hover:bg-emerald-100 text-emerald-700 text-xs font-semibold inline-flex items-center justify-center gap-1.5 transition"
+                  >
+                    <Send className="w-3.5 h-3.5" />
+                    Use in Broadcast
+                  </button>
+                </div>
               </div>
             ))
           )}
@@ -327,6 +447,38 @@ export default function TemplatesPage({ notify, askConfirm }) {
         <form onSubmit={handleSave} className="grid grid-cols-1 xl:grid-cols-12 gap-5 items-start">
           {/* Left Builder (8 cols) */}
           <div className="xl:col-span-8 space-y-5">
+            {/* Quick-Load Multi-Template Presets */}
+            <div className="bg-white rounded-2xl border border-slate-200/80 p-5 space-y-3 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-1.5 text-xs font-bold text-slate-800">
+                  <Sparkles className="w-3.5 h-3.5 text-emerald-600" />
+                  Quick-Load Ready Templates (1-Click Fill)
+                </span>
+                <span className="text-[11px] text-slate-400">Pick one &amp; customize</span>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {TEMPLATE_PRESETS.map((preset) => (
+                  <button
+                    key={preset.name}
+                    type="button"
+                    onClick={() =>
+                      setForm({
+                        ...INITIAL_FORM,
+                        name: preset.name,
+                        category: preset.category,
+                        language: preset.language,
+                        body: preset.body,
+                        footer: preset.footer,
+                      })
+                    }
+                    className="px-3 py-1.5 rounded-xl border border-slate-200 bg-slate-50 hover:border-emerald-300 hover:bg-emerald-50 hover:text-emerald-700 text-xs font-semibold text-slate-700 transition cursor-pointer"
+                  >
+                    + {preset.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
             {/* Section 1: Template basics */}
             <div className="bg-white rounded-2xl border border-slate-200/80 p-6 space-y-4 shadow-[0_1px_2px_rgba(15,23,42,0.03)]">
               <h3 className="text-sm font-bold text-slate-900">Template basics</h3>

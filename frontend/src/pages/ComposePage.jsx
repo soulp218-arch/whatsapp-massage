@@ -22,12 +22,24 @@ const PRESETS = [
     text: 'Hi {{name}}, we have an exclusive offer for you this week! Reply to claim your discount.',
   },
   {
+    label: 'Festival Sale',
+    text: 'Hello {{name}}! Our Festive Mega Sale is LIVE. Get flat 25% OFF on your next order — valid till Sunday!',
+  },
+  {
     label: 'Product Update',
     text: 'Hello {{name}}, check out our latest update! Let us know if you would like a quick demo.',
   },
   {
     label: 'Follow-up',
     text: 'Hi {{name}}, just following up from our team. Please let us know if you need any assistance.',
+  },
+  {
+    label: 'Payment Reminder',
+    text: 'Dear {{name}}, this is a gentle reminder regarding your pending invoice. Please reply if you need the payment link.',
+  },
+  {
+    label: 'Feedback Request',
+    text: 'Hi {{name}}, thank you for choosing us! Could you share a quick 1-line feedback on your experience?',
   },
 ];
 
@@ -36,8 +48,8 @@ export default function ComposePage({ notify }) {
   const [clients, setClients] = useState([]);
   const [selectedIds, setSelectedIds] = useState(location.state?.selectedIds || []);
   const [mode, setMode] = useState(
-    location.state?.mode === 'template' ? 'template' : 'post'
-  ); // 'post' | 'template'
+    location.state?.mode === 'post' ? 'post' : 'template'
+  ); // 'template' | 'post'
   const [message, setMessage] = useState(
     location.state?.message || 'Hello {{name}}, here is our latest update!'
   );
@@ -48,8 +60,10 @@ export default function ComposePage({ notify }) {
   const [templateLang, setTemplateLang] = useState(location.state?.templateLang || 'en_US');
   const [templateHasVar, setTemplateHasVar] = useState(true);
   const [metaTemplates, setMetaTemplates] = useState([]);
+  const [savedTemplates, setSavedTemplates] = useState([]);
   const [loadingMetaTemplates, setLoadingMetaTemplates] = useState(false);
   const [sending, setSending] = useState(false);
+  const [sendProgress, setSendProgress] = useState('');
   const [uploadingImage, setUploadingImage] = useState(false);
 
   const fetchClients = () => {
@@ -59,9 +73,46 @@ export default function ComposePage({ notify }) {
   const fetchMetaTemplates = async () => {
     setLoadingMetaTemplates(true);
     try {
-      const res = await api.get('/whatsapp/meta-templates');
-      const approved = (res.data?.data || []).filter((t) => t.status === 'APPROVED');
-      setMetaTemplates(approved);
+      const [metaRes, savedRes] = await Promise.all([
+        api.get('/whatsapp/meta-templates').catch(() => ({ data: { data: [] } })),
+        api.get('/templates').catch(() => ({ data: { data: [] } })),
+      ]);
+
+      const metaList = metaRes.data?.data || [];
+      const savedList = (savedRes.data?.data || []).map((t) => ({
+        name: t.name,
+        language: t.language || 'en_US',
+        status: (t.status || 'draft').toUpperCase(),
+        category: t.category || 'MARKETING',
+        body_text: t.body || '',
+        header_media_url: t.header_media_url || '',
+        has_body_var: /\{\{1\}\}|\{\{name\}\}/i.test(t.body || ''),
+      }));
+
+      setSavedTemplates(savedList);
+
+      // Merge Meta synced templates + saved templates without duplicates
+      const merged = [...metaList];
+      savedList.forEach((s) => {
+        if (!merged.some((m) => m.name === s.name && m.language === s.language)) {
+          merged.push(s);
+        }
+      });
+      setMetaTemplates(merged);
+
+      // Auto-select the first APPROVED Meta template by default if none selected yet
+      if (!location.state?.templateName) {
+        const defaultApproved =
+          merged.find((t) => String(t.status || '').toUpperCase() === 'APPROVED') || merged[0];
+        if (defaultApproved) {
+          setTemplateName((prev) => prev || defaultApproved.name);
+          setTemplateLang(defaultApproved.language || 'en_US');
+          setTemplateHasVar(Boolean(defaultApproved.has_body_var));
+          if (defaultApproved.body_text) {
+            setMessage(defaultApproved.body_text.replace(/\{\{1\}\}/g, '{{name}}'));
+          }
+        }
+      }
     } catch {
       setMetaTemplates([]);
     } finally {
@@ -153,26 +204,56 @@ export default function ComposePage({ notify }) {
         template_has_var: mode === 'template' ? templateHasVar : true,
       };
 
-      // Send in chunks of 10 so large bulk lists execute immediately without needing a separate queue worker
-      const chunkSize = 10;
+      // Send sequentially in chunks of 20 so each batch completes one-by-one safely
+      const chunkSize = 20;
       let totalSent = 0;
       let totalFailed = 0;
+      let firstError = null;
       for (let i = 0; i < selectedIds.length; i += chunkSize) {
         const chunk = selectedIds.slice(i, i + chunkSize);
-        const res = await api.post('/whatsapp/send-bulk', {
-          ...basePayload,
-          client_ids: chunk,
-        });
-        totalSent += res.data.sent ?? 0;
-        totalFailed += res.data.failed ?? 0;
+        setSendProgress(`${Math.min(i + chunk.length, selectedIds.length)} / ${selectedIds.length}`);
+        try {
+          const res = await api.post('/whatsapp/send-bulk', {
+            ...basePayload,
+            client_ids: chunk,
+          });
+          totalSent += res.data.sent ?? 0;
+          totalFailed += res.data.failed ?? 0;
+          if (!firstError && res.data.first_error) {
+            firstError = res.data.first_error;
+          }
+        } catch (chunkErr) {
+          const data = chunkErr.response?.data;
+          if (typeof data?.failed === 'number') {
+            totalSent += data.sent ?? 0;
+            totalFailed += data.failed ?? 0;
+            if (!firstError) {
+              firstError = data.first_error || data.message;
+            }
+          } else {
+            throw chunkErr;
+          }
+        }
       }
 
-      const summary = `Processed ${selectedIds.length} clients: ${totalSent} sent, ${totalFailed} failed.`;
-      notify(totalSent === 0 && totalFailed > 0 ? 'error' : 'success', summary);
+      if (totalSent === 0 && totalFailed > 0) {
+        notify(
+          'error',
+          `Delivery failed (${totalFailed} failed): ${firstError || 'Check Message Logs for exact Meta error'}`
+        );
+      } else if (totalFailed > 0) {
+        notify(
+          'info',
+          `Sent ${totalSent}, Failed ${totalFailed}${firstError ? ` (${firstError})` : ''}`
+        );
+      } else {
+        notify('success', `Successfully sent to ${totalSent} client(s)!`);
+      }
     } catch (err) {
       notify('error', err.response?.data?.message || 'Failed to send');
     } finally {
       setSending(false);
+      setSendProgress('');
     }
   };
 
@@ -191,7 +272,7 @@ export default function ComposePage({ notify }) {
               Send WhatsApp Post &amp; Template
             </h3>
             <p className="text-xs text-slate-500 mt-0.5">
-              Selecting more than 10 clients automatically uses the background queue (safe for 300+ recipients).
+              Send directly up to 100 contacts per batch (100+ queued safely).
             </p>
           </div>
 
@@ -234,34 +315,56 @@ export default function ComposePage({ notify }) {
               </button>
             </div>
 
-            {metaTemplates.length > 0 && (
-              <select
-                value={
-                  metaTemplates.some((t) => t.name === templateName && t.language === templateLang)
-                    ? `${templateName}:::${templateLang}`
-                    : ''
-                }
-                onChange={(e) => {
-                  const [name, lang] = e.target.value.split(':::');
-                  const found = metaTemplates.find((t) => t.name === name && t.language === lang);
-                  if (found) {
-                    setTemplateName(found.name);
-                    setTemplateLang(found.language);
-                    setTemplateHasVar(Boolean(found.has_body_var));
-                    if (found.body_text) {
-                      setMessage(found.body_text.replace(/\{\{1\}\}/g, '{{name}}'));
-                    }
-                  }
-                }}
-                className="w-full px-3 py-2 text-sm bg-white border border-emerald-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500/25 focus:border-emerald-500"
-              >
-                <option value="">-- Choose an approved Meta template --</option>
-                {metaTemplates.map((t) => (
-                  <option key={`${t.name}-${t.language}`} value={`${t.name}:::${t.language}`}>
-                    {t.name} ({t.language}) — {t.category}
-                  </option>
-                ))}
-              </select>
+            {metaTemplates.length > 0 ? (
+              <div className="space-y-2">
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-48 overflow-y-auto pr-1">
+                  {metaTemplates.map((t) => {
+                    const isSelected = templateName === t.name && templateLang === t.language;
+                    const isApproved = String(t.status || '').toUpperCase() === 'APPROVED';
+                    return (
+                      <button
+                        key={`${t.name}-${t.language}`}
+                        type="button"
+                        onClick={() => {
+                          setTemplateName(t.name);
+                          setTemplateLang(t.language);
+                          setTemplateHasVar(Boolean(t.has_body_var));
+                          if (t.body_text) {
+                            setMessage(t.body_text.replace(/\{\{1\}\}/g, '{{name}}'));
+                          }
+                        }}
+                        className={`text-left p-2.5 rounded-xl border transition cursor-pointer ${
+                          isSelected
+                            ? 'border-emerald-600 bg-white ring-2 ring-emerald-500/20 shadow-xs'
+                            : 'border-emerald-200/80 bg-white/80 hover:bg-white'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-1.5">
+                          <span className="font-mono text-xs font-bold text-slate-900 truncate">
+                            {t.name}
+                          </span>
+                          <span
+                            className={`px-1.5 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                              isApproved
+                                ? 'bg-emerald-100 text-emerald-700'
+                                : 'bg-amber-100 text-amber-700'
+                            }`}
+                          >
+                            {t.status || 'APPROVED'}
+                          </span>
+                        </div>
+                        <p className="mt-1 text-[11px] text-slate-500 line-clamp-2">
+                          {t.body_text || `${t.category} · ${t.language}`}
+                        </p>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : (
+              <p className="text-[11px] text-slate-500">
+                Click &quot;Sync from Meta&quot; to load all your Meta-approved templates, or enter a template name below (e.g. <code className="bg-white px-1 rounded">hello_world</code>).
+              </p>
             )}
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
@@ -312,6 +415,35 @@ export default function ComposePage({ notify }) {
             </button>
           ))}
         </div>
+
+        {/* User's Saved Templates from Create Template */}
+        {savedTemplates.length > 0 && (
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-emerald-700 uppercase tracking-wider mr-1">
+              <FileCode2 className="w-3.5 h-3.5" />
+              My Templates:
+            </span>
+            {savedTemplates.map((tpl) => (
+              <button
+                key={`${tpl.name}-${tpl.language}`}
+                type="button"
+                onClick={() => {
+                  const body = (tpl.body_text || '').replace(/\{\{1\}\}/g, '{{name}}');
+                  if (body) setMessage(body);
+                  if (tpl.header_media_url) setMediaUrl(tpl.header_media_url);
+                  if (mode === 'template') {
+                    setTemplateName(tpl.name);
+                    setTemplateLang(tpl.language);
+                    setTemplateHasVar(Boolean(tpl.has_body_var));
+                  }
+                }}
+                className="text-xs px-2.5 py-1 rounded-lg border border-emerald-200 bg-emerald-50/70 hover:bg-emerald-100 text-emerald-800 font-medium transition cursor-pointer"
+              >
+                {tpl.name}
+              </button>
+            ))}
+          </div>
+        )}
 
         {/* Message Box */}
         <div>
@@ -421,7 +553,11 @@ export default function ComposePage({ notify }) {
             className="inline-flex items-center gap-2 px-5 py-2.5 text-sm font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white shadow-sm shadow-emerald-600/20 disabled:opacity-60 transition cursor-pointer"
           >
             {sending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Send className="w-4 h-4" />}
-            {sending ? 'Sending...' : 'Send Now (1-Click)'}
+            {sending
+              ? sendProgress
+                ? `Sending (${sendProgress})...`
+                : 'Sending...'
+              : 'Send Now (1-Click)'}
           </button>
         </div>
       </form>

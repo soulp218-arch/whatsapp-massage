@@ -57,11 +57,14 @@ Route::middleware('auth:sanctum')->group(function () {
     // Templates & Media
     Route::get('/templates', [TemplateController::class, 'index']);
     Route::post('/templates', [TemplateController::class, 'store']);
+    Route::post('/templates/sync-meta', [TemplateController::class, 'syncFromMeta']);
+    Route::post('/templates/{template}/submit-meta', [TemplateController::class, 'submitToMeta']);
     Route::delete('/templates/{template}', [TemplateController::class, 'destroy']);
     Route::post('/media/upload', [MediaController::class, 'upload']);
 
     // Customer Billing & Razorpay
     Route::get('/billing/overview', [BillingController::class, 'overview']);
+    Route::post('/billing/claim-trial', [BillingController::class, 'claimTrial']);
     Route::post('/billing/razorpay/order', [BillingController::class, 'createRazorpayOrder']);
     Route::post('/billing/razorpay/verify', [BillingController::class, 'verifyRazorpayPayment']);
 

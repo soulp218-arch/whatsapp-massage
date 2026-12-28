@@ -21,7 +21,9 @@ import {
   Activity,
   Zap,
   ArrowLeftRight,
+  Lock,
 } from 'lucide-react';
+import { getServiceLockReason } from './ServiceLockGate';
 
 export default function Layout({
   provider,
@@ -42,36 +44,36 @@ export default function Layout({
   const customerNavGroups = [
     {
       title: 'OVERVIEW',
-      items: [{ to: '/', label: 'Dashboard', icon: LayoutDashboard, end: true }],
+      items: [{ to: '/dashboard', label: 'Dashboard', icon: LayoutDashboard, end: true }],
     },
     {
       title: 'CONTACTS',
-      items: [{ to: '/clients', label: 'Clients & Import', icon: Users }],
+      items: [{ to: '/contacts', label: 'Clients & Import', icon: Users }],
     },
     {
       title: 'WHATSAPP',
       items: [
-        { to: '/whatsapp', label: 'Send WhatsApp', icon: MessageSquare },
-        { to: '/templates', label: 'Create Template', icon: FileCode2 },
+        { to: '/campaigns/whatsapp', label: 'Send WhatsApp', icon: MessageSquare },
+        { to: '/campaigns/templates', label: 'Create Template', icon: FileCode2 },
       ],
     },
     {
       title: 'NORMAL SMS',
-      items: [{ to: '/sms', label: 'Send SMS', icon: Send }],
+      items: [{ to: '/campaigns/sms', label: 'Send SMS', icon: Send }],
     },
     {
       title: 'CALLING CRM',
-      items: [{ to: '/calling', label: 'Calling Sheet & Notes', icon: PhoneCall }],
+      items: [{ to: '/calling-crm', label: 'Calling Sheet & Notes', icon: PhoneCall }],
     },
     {
       title: 'REPORTS',
-      items: [{ to: '/logs', label: 'Message Logs', icon: History }],
+      items: [{ to: '/reports/logs', label: 'Message Logs', icon: History }],
     },
     {
       title: 'BILLING & API',
       items: [
-        { to: '/my-api', label: 'My API & Connect', icon: Settings },
-        { to: '/plans', label: 'Plans & Billing', icon: CreditCard },
+        { to: '/settings/integrations', label: 'API & Integrations', icon: Settings },
+        { to: '/billing/plans', label: 'Plans & Billing', icon: CreditCard },
       ],
     },
   ];
@@ -80,16 +82,16 @@ export default function Layout({
     {
       title: 'SUPER ADMIN',
       items: [
-        { to: '/admin', label: 'Admin Overview', icon: ShieldCheck, end: true },
-        { to: '/admin/users', label: 'Users & Activity', icon: UserCog },
-        { to: '/admin/calling', label: 'Calling Desk', icon: PhoneCall },
+        { to: '/admin/overview', label: 'Admin Overview', icon: ShieldCheck, end: true },
+        { to: '/admin/customers', label: 'Users & Activity', icon: UserCog },
+        { to: '/admin/calling-desk', label: 'Calling Desk', icon: PhoneCall },
         { to: '/admin/plans', label: 'Manage Plans', icon: Layers },
-        { to: '/admin/logs', label: 'Platform Logs', icon: Activity },
+        { to: '/admin/activity-logs', label: 'Platform Logs', icon: Activity },
       ],
     },
     {
       title: 'CONFIGURATION',
-      items: [{ to: '/settings', label: 'Master API Settings', icon: Settings }],
+      items: [{ to: '/admin/integrations', label: 'Master API Settings', icon: Settings }],
     },
   ];
 
@@ -105,15 +107,17 @@ export default function Layout({
   const providerLabel =
     provider === 'meta_cloud'
       ? 'Meta Cloud API'
-      : provider === 'custom'
-        ? 'Custom Client API'
-        : 'Test Mode';
+      : provider === 'msg91'
+        ? 'MSG91 API'
+        : provider === 'custom'
+          ? 'Custom Client API'
+          : 'Not Configured';
 
   const handleSwitchMode = () => {
     const nextMode = viewMode === 'admin' ? 'customer' : 'admin';
     onToggleViewMode(nextMode);
     setProfileOpen(false);
-    navigate(nextMode === 'admin' ? '/admin' : '/');
+    navigate(nextMode === 'admin' ? '/admin/overview' : '/dashboard');
   };
 
   const renderNav = (onNavigate) => (
@@ -126,25 +130,40 @@ export default function Layout({
             </p>
           )}
           <div className="space-y-1">
-            {group.items.map(({ to, label, icon: Icon, end }) => (
-              <NavLink
-                key={to}
-                to={to}
-                end={end}
-                onClick={onNavigate}
-                title={!sidebarOpen ? label : undefined}
-                className={({ isActive }) =>
-                  `flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium transition ${
-                    isActive
-                      ? 'bg-emerald-50 text-emerald-700'
-                      : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
-                  } ${!sidebarOpen ? 'justify-center' : ''}`
-                }
-              >
-                <Icon className="w-4 h-4 shrink-0" />
-                {sidebarOpen && <span className="truncate">{label}</span>}
-              </NavLink>
-            ))}
+            {group.items.map(({ to, label, icon: Icon, end }) => {
+              const needsSub = [
+                '/campaigns/whatsapp',
+                '/campaigns/templates',
+                '/campaigns/sms',
+                '/calling-crm',
+              ].includes(to);
+              const isLocked =
+                needsSub &&
+                Boolean(getServiceLockReason(subscription, isSuperAdmin, to === '/calling-crm'));
+
+              return (
+                <NavLink
+                  key={to}
+                  to={to}
+                  end={end}
+                  onClick={onNavigate}
+                  title={!sidebarOpen ? label : undefined}
+                  className={({ isActive }) =>
+                    `flex items-center gap-3 px-3 py-2 rounded-xl text-[13px] font-medium transition ${
+                      isActive
+                        ? 'bg-emerald-50 text-emerald-700'
+                        : 'text-slate-600 hover:bg-slate-50 hover:text-slate-900'
+                    } ${!sidebarOpen ? 'justify-center' : ''}`
+                  }
+                >
+                  <Icon className="w-4 h-4 shrink-0" />
+                  {sidebarOpen && <span className="truncate flex-1">{label}</span>}
+                  {sidebarOpen && isLocked && (
+                    <Lock className="w-3.5 h-3.5 text-amber-500 shrink-0" />
+                  )}
+                </NavLink>
+              );
+            })}
           </div>
         </div>
       ))}
@@ -236,7 +255,7 @@ export default function Layout({
 
             {showAdminNav ? (
               <Link
-                to="/settings"
+                to="/admin/integrations"
                 className={`hidden sm:inline-flex items-center px-2.5 py-1 rounded-full text-xs font-medium border ${
                   provider === 'test'
                     ? 'bg-amber-50 text-amber-700 border-amber-200/80'
@@ -247,7 +266,7 @@ export default function Layout({
               </Link>
             ) : (
               <Link
-                to="/plans"
+                to="/billing/plans"
                 className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200/80 hover:bg-emerald-100 transition"
               >
                 <Zap className="w-3.5 h-3.5" />
@@ -258,7 +277,7 @@ export default function Layout({
             )}
 
             <Link
-              to={showAdminNav ? '/admin/logs' : '/logs'}
+              to={showAdminNav ? '/admin/activity-logs' : '/reports/logs'}
               className="p-2 rounded-full text-slate-500 hover:bg-slate-100 hover:text-slate-700"
               title="Logs"
             >
@@ -304,7 +323,7 @@ export default function Layout({
                     )}
                     {showAdminNav ? (
                       <Link
-                        to="/settings"
+                        to="/admin/integrations"
                         onClick={() => setProfileOpen(false)}
                         className="flex items-center gap-2 px-3.5 py-2 text-xs text-slate-600 hover:bg-slate-50"
                       >
@@ -313,7 +332,7 @@ export default function Layout({
                       </Link>
                     ) : (
                       <Link
-                        to="/plans"
+                        to="/billing/plans"
                         onClick={() => setProfileOpen(false)}
                         className="flex items-center gap-2 px-3.5 py-2 text-xs text-slate-600 hover:bg-slate-50"
                       >

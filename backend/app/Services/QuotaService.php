@@ -47,7 +47,7 @@ class QuotaService
     {
         return WhatsappLog::where('user_id', $user->id)
             ->whereDate('created_at', Carbon::today())
-            ->whereIn('status', ['sent', 'simulated'])
+            ->where('status', 'sent')
             ->count();
     }
 
@@ -56,6 +56,7 @@ class QuotaService
         if ($user->isSuperAdmin()) {
             return [
                 'is_unlimited' => true,
+                'has_calling' => true,
                 'plan_name' => 'Super Admin (Master)',
                 'is_trial' => false,
                 'status' => 'active',
@@ -70,9 +71,13 @@ class QuotaService
         }
 
         $sub = $user->activeSubscription()->with('plan')->first();
+        $hasClaimedTrial = $user->subscriptions()->exists();
+
         if (! $sub) {
             return [
                 'is_unlimited' => false,
+                'has_calling' => false,
+                'has_claimed_trial' => $hasClaimedTrial,
                 'plan_name' => 'No Active Plan',
                 'is_trial' => false,
                 'status' => 'none',
@@ -96,6 +101,8 @@ class QuotaService
 
         return [
             'is_unlimited' => false,
+            'has_calling' => (bool) ($sub->plan?->has_calling ?? false),
+            'has_claimed_trial' => true,
             'plan_id' => $sub->plan_id,
             'plan_name' => $sub->plan?->name ?? 'Plan',
             'is_trial' => (bool) ($sub->plan?->is_trial ?? false),

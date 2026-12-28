@@ -14,21 +14,44 @@ import {
   CreditCard,
   Clock,
   FileCode2,
+  ShieldCheck,
+  CheckCircle2,
+  Loader2,
 } from 'lucide-react';
 import api from '../api/axios';
 
-export default function DashboardPage({ user }) {
+export default function DashboardPage({ user, notify, onSubscriptionUpdated }) {
   const [stats, setStats] = useState(null);
   const [loading, setLoading] = useState(true);
+  const [selectedApiMode, setSelectedApiMode] = useState('platform');
+  const [claimingTrial, setClaimingTrial] = useState(false);
 
   const isSuperAdmin = user?.role === 'super_admin';
 
-  useEffect(() => {
+  const loadStats = () => {
     api
       .get('/dashboard/stats')
       .then((res) => setStats(res.data))
       .finally(() => setLoading(false));
+  };
+
+  useEffect(() => {
+    loadStats();
   }, []);
+
+  const handleClaimTrial = async () => {
+    setClaimingTrial(true);
+    try {
+      const res = await api.post('/billing/claim-trial', { api_mode: selectedApiMode });
+      notify?.('success', res.data.message || '7-Day Free Trial activated!');
+      onSubscriptionUpdated?.(res.data.subscription);
+      loadStats();
+    } catch (err) {
+      notify?.('error', err.response?.data?.message || 'Could not claim free trial');
+    } finally {
+      setClaimingTrial(false);
+    }
+  };
 
   if (loading) {
     return (
@@ -48,7 +71,6 @@ export default function DashboardPage({ user }) {
   const activeClients = stats?.active_clients ?? 0;
   const inactiveClients = stats?.inactive_clients ?? 0;
   const sentLive = stats?.sent_live ?? 0;
-  const simulated = stats?.simulated_messages ?? 0;
   const failed = stats?.failed_messages ?? 0;
   const totalMessages = stats?.total_messages ?? 0;
   const successRate = stats?.success_rate ?? 100;
@@ -81,7 +103,7 @@ export default function DashboardPage({ user }) {
     {
       label: 'MESSAGES SENT',
       value: stats?.sent_messages ?? 0,
-      sub: `${sentLive} live · ${simulated} test`,
+      sub: 'Live deliveries',
       icon: Send,
       badge: 'bg-amber-50 text-amber-600',
     },
@@ -103,8 +125,111 @@ export default function DashboardPage({ user }) {
 
   return (
     <div className="space-y-5">
+      {/* Unclaimed Trial Onboarding Card: Choose API Mode & Claim 7-Day Free Trial */}
+      {!isSuperAdmin && sub && sub.status === 'none' && !sub.has_claimed_trial && (
+        <div className="rounded-3xl border border-emerald-200 bg-gradient-to-br from-emerald-950 via-slate-900 to-slate-950 p-6 text-white shadow-lg space-y-5">
+          <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+            <div>
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-500/20 px-3 py-1 text-xs font-semibold text-emerald-300 border border-emerald-400/30">
+                <Zap className="h-3.5 w-3.5" />
+                Welcome, {user?.name}! Activate Your Account
+              </span>
+              <h2 className="mt-2 text-xl font-bold">
+                Step 1: Choose Which API You Want · Step 2: Claim Your 7-Day Free Trial
+              </h2>
+              <p className="mt-1 text-xs text-slate-300">
+                Select how you want to send WhatsApp &amp; SMS messages, then click Claim Free Trial (50 credits · 10/day · 7 days).
+              </p>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <button
+              type="button"
+              onClick={() => setSelectedApiMode('platform')}
+              className={`rounded-2xl border p-4 text-left transition cursor-pointer ${
+                selectedApiMode === 'platform'
+                  ? 'border-emerald-400 bg-emerald-500/15 ring-2 ring-emerald-400/30'
+                  : 'border-white/15 bg-white/5 hover:bg-white/10'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-2 text-sm font-bold text-white">
+                  <Zap className="h-4 w-4 text-emerald-400" />
+                  Use Our Platform WhatsApp API
+                </span>
+                {selectedApiMode === 'platform' && (
+                  <CheckCircle2 className="h-4 w-4 text-emerald-400" />
+                )}
+              </div>
+              <p className="mt-1.5 text-xs text-slate-300">
+                Zero setup required. Click &amp; start using our WhatsApp &amp; SMS service immediately after claiming your trial.
+              </p>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setSelectedApiMode('custom')}
+              className={`rounded-2xl border p-4 text-left transition cursor-pointer ${
+                selectedApiMode === 'custom'
+                  ? 'border-sky-400 bg-sky-500/15 ring-2 ring-sky-400/30'
+                  : 'border-white/15 bg-white/5 hover:bg-white/10'
+              }`}
+            >
+              <div className="flex items-center justify-between">
+                <span className="inline-flex items-center gap-2 text-sm font-bold text-white">
+                  <ShieldCheck className="h-4 w-4 text-sky-400" />
+                  Use My Own WhatsApp API
+                </span>
+                {selectedApiMode === 'custom' && (
+                  <CheckCircle2 className="h-4 w-4 text-sky-400" />
+                )}
+              </div>
+              <p className="mt-1.5 text-xs text-slate-300">
+                Connect your own Meta Business Account or Custom API in My API &amp; Connect after claiming your trial.
+              </p>
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+            <p className="text-xs text-slate-300">
+              Selected:{' '}
+              <strong className="text-white">
+                {selectedApiMode === 'platform'
+                  ? 'Platform Managed API (Our Service)'
+                  : 'My Own API (Meta / Custom)'}
+              </strong>
+            </p>
+            <div className="flex flex-wrap items-center gap-2.5">
+              {selectedApiMode === 'custom' && (
+                <Link
+                  to="/settings/integrations"
+                  className="inline-flex items-center gap-1.5 rounded-xl border border-white/20 bg-white/10 px-4 py-2.5 text-xs font-semibold text-white hover:bg-white/20"
+                >
+                  <Settings className="h-3.5 w-3.5" />
+                  Setup My API
+                </Link>
+              )}
+              <button
+                type="button"
+                onClick={handleClaimTrial}
+                disabled={claimingTrial}
+                className="inline-flex items-center gap-2 rounded-xl bg-emerald-500 px-5 py-2.5 text-sm font-bold text-slate-950 shadow-lg transition hover:bg-emerald-400 disabled:opacity-60 cursor-pointer"
+              >
+                {claimingTrial ? (
+                  <Loader2 className="h-4 w-4 animate-spin" />
+                ) : (
+                  <Zap className="h-4 w-4" />
+                )}
+                {claimingTrial ? 'Activating Trial...' : 'Claim 7-Day Free Trial & Activate'}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Customer Plan & Quota Hero Banner (MSG91 / LeminAI style) */}
-      {!isSuperAdmin && sub && (
+      {!isSuperAdmin && sub && (sub.status !== 'none' || sub.has_claimed_trial) && (
         <div className="bg-white rounded-2xl border border-slate-200/80 p-5 shadow-[0_1px_2px_rgba(15,23,42,0.03)] flex flex-col lg:flex-row lg:items-center justify-between gap-5">
           <div className="space-y-1.5">
             <div className="flex items-center gap-2">
@@ -158,7 +283,7 @@ export default function DashboardPage({ user }) {
           </div>
 
           <Link
-            to="/plans"
+            to="/billing/plans"
             className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-semibold shadow-xs shrink-0 transition"
           >
             <CreditCard className="w-4 h-4" />
@@ -211,16 +336,9 @@ export default function DashboardPage({ user }) {
               <div className="flex items-center justify-between text-xs">
                 <span className="inline-flex items-center gap-2 text-slate-600">
                   <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                  Sent (Live)
+                  Sent
                 </span>
                 <span className="font-semibold text-slate-900">{sentLive}</span>
-              </div>
-              <div className="flex items-center justify-between text-xs">
-                <span className="inline-flex items-center gap-2 text-slate-600">
-                  <span className="w-2 h-2 rounded-full bg-amber-500" />
-                  Simulated (Test)
-                </span>
-                <span className="font-semibold text-slate-900">{simulated}</span>
               </div>
               <div className="flex items-center justify-between text-xs">
                 <span className="inline-flex items-center gap-2 text-slate-600">
@@ -331,7 +449,7 @@ export default function DashboardPage({ user }) {
           <h3 className="text-sm font-semibold text-slate-900 mb-4">Quick Actions</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <Link
-              to="/clients"
+              to="/contacts"
               className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-emerald-200 hover:shadow-xs transition"
             >
               <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600">
@@ -344,7 +462,7 @@ export default function DashboardPage({ user }) {
             </Link>
 
             <Link
-              to="/clients"
+              to="/contacts"
               className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-amber-200 hover:shadow-xs transition"
             >
               <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600">
@@ -357,7 +475,7 @@ export default function DashboardPage({ user }) {
             </Link>
 
             <Link
-              to="/whatsapp"
+              to="/campaigns/whatsapp"
               className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-sky-200 hover:shadow-xs transition"
             >
               <div className="p-2.5 rounded-xl bg-sky-50 text-sky-600">
@@ -370,7 +488,7 @@ export default function DashboardPage({ user }) {
             </Link>
 
             <Link
-              to="/sms"
+              to="/campaigns/sms"
               className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-indigo-200 hover:shadow-xs transition"
             >
               <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
@@ -389,7 +507,7 @@ export default function DashboardPage({ user }) {
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-semibold text-slate-900">Recent Messaging Activity</h3>
             <Link
-              to="/logs"
+              to="/reports/logs"
               className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 hover:underline"
             >
               View all logs
@@ -425,7 +543,7 @@ export default function DashboardPage({ user }) {
             <div className="flex-1 flex flex-col items-center justify-center py-8 text-center">
               <p className="text-xs text-slate-400">No messages sent yet.</p>
               <Link
-                to="/clients"
+                to="/contacts"
                 className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-600 mt-2 hover:underline"
               >
                 Go to Clients

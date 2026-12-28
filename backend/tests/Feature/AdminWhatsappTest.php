@@ -47,21 +47,40 @@ class AdminWhatsappTest extends TestCase
             'sort_order' => 2,
         ]);
 
-        // Customer registers -> gets 7-Day Free Trial automatically
+        // Customer registers -> starts with No Active Plan until they choose API & claim trial
         $reg = $this->postJson('/api/auth/register', [
             'name' => 'New Customer',
             'email' => 'new@example.com',
             'password' => 'secret123',
         ])->assertCreated()
             ->assertJsonPath('user.role', 'customer')
-            ->assertJsonPath('subscription.plan_name', '7-Day Free Trial')
-            ->assertJsonPath('subscription.remaining_credits', 50);
+            ->assertJsonPath('subscription.status', 'none')
+            ->assertJsonPath('subscription.has_claimed_trial', false);
 
         $headers = ['Authorization' => 'Bearer ' . $reg->json('token')];
+
+        // Customer chooses Platform API and claims 7-Day Free Trial
+        $this->withHeaders($headers)->postJson('/api/billing/claim-trial', [
+            'api_mode' => 'platform',
+        ])->assertOk()
+            ->assertJsonPath('subscription.plan_name', '7-Day Free Trial')
+            ->assertJsonPath('subscription.remaining_credits', 50);
 
         // Customer cannot access Super Admin routes
         $this->withHeaders($headers)->getJson('/api/admin/overview')->assertForbidden();
         $this->withHeaders($headers)->getJson('/api/whatsapp/settings')->assertForbidden();
+
+        // Configure live Meta Cloud API (fake HTTP) so customer can send
+        \App\Models\WhatsappSetting::current()->update([
+            'provider' => 'meta_cloud',
+            'phone_number_id' => '1234567890',
+            'access_token' => 'fake_meta_token',
+        ]);
+        \Illuminate\Support\Facades\Http::fake([
+            'https://graph.facebook.com/*' => \Illuminate\Support\Facades\Http::response([
+                'messages' => [['id' => 'wamid.test123']],
+            ], 200),
+        ]);
 
         // Customer creates own client and sends 1-click message (consumes 1 credit)
         $clientRes = $this->withHeaders($headers)->postJson('/api/clients', [
@@ -74,15 +93,35 @@ class AdminWhatsappTest extends TestCase
             ->assertOk()
             ->assertJsonPath('subscription.remaining_credits', 49);
 
-        // Customer upgrades via Razorpay demo checkout
+        // Unconfigured Razorpay must reject unverified order creation
+        $this->withHeaders($headers)->postJson('/api/billing/razorpay/order', [
+            'plan_id' => $basic->id,
+        ])->assertStatus(422);
+
+        // Configure Razorpay keys and verify real HMAC-SHA256 payment signature
+        \App\Models\WhatsappSetting::current()->update([
+            'razorpay_key_id' => 'rzp_test_key',
+            'razorpay_key_secret' => 'rzp_test_secret_123',
+        ]);
+        \Illuminate\Support\Facades\Http::fake([
+            'https://api.razorpay.com/v1/orders' => \Illuminate\Support\Facades\Http::response([
+                'id' => 'order_real_123',
+            ], 200),
+        ]);
+
         $order = $this->withHeaders($headers)->postJson('/api/billing/razorpay/order', [
             'plan_id' => $basic->id,
         ])->assertOk()
-            ->assertJsonPath('demo_mode', true);
+            ->assertJsonPath('demo_mode', false)
+            ->assertJsonPath('order_id', 'order_real_123');
+
+        $paymentId = 'pay_real_456';
+        $signature = hash_hmac('sha256', 'order_real_123|' . $paymentId, 'rzp_test_secret_123');
 
         $this->withHeaders($headers)->postJson('/api/billing/razorpay/verify', [
             'razorpay_order_id' => $order->json('order_id'),
-            'demo_mode' => true,
+            'razorpay_payment_id' => $paymentId,
+            'razorpay_signature' => $signature,
         ])->assertOk()
             ->assertJsonPath('subscription.plan_name', 'Basic Plan')
             ->assertJsonPath('subscription.remaining_credits', 1000);
@@ -119,11 +158,11 @@ class AdminWhatsappTest extends TestCase
 
         Queue::fake();
         $ids = [];
-        for ($i = 1; $i <= 11; $i++) {
+        for ($i = 1; $i <= 101; $i++) {
             $c = Client::create([
                 'user_id' => $login->json('user.id'),
                 'name' => "Client {$i}",
-                'phone' => "98000000{$i}",
+                'phone' => '980000' . str_pad((string) $i, 4, '0', STR_PAD_LEFT),
                 'status' => 'active',
             ]);
             $ids[] = $c->id;
@@ -135,6 +174,6 @@ class AdminWhatsappTest extends TestCase
         ])->assertStatus(202)
             ->assertJsonPath('queued', true);
 
-        Queue::assertPushed(SendWhatsappMessageJob::class, 11);
+        Queue::assertPushed(SendWhatsappMessageJob::class, 101);
     }
 }

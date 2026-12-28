@@ -111,13 +111,15 @@ export default function AdminDashboardPage() {
             WhatsApp:{' '}
             {apiStatus.whatsapp_provider === 'meta_cloud'
               ? 'Meta Cloud'
-              : apiStatus.whatsapp_provider === 'custom'
-                ? 'Custom API'
-                : 'Test Mode'}
+              : apiStatus.whatsapp_provider === 'msg91'
+                ? 'MSG91 API'
+                : apiStatus.whatsapp_provider === 'custom'
+                  ? 'Custom API'
+                  : 'Not Configured'}
           </span>
 
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-xs font-medium border bg-sky-50 text-sky-700 border-sky-200">
-            SMS: {(apiStatus.sms_provider || 'test').toUpperCase()}
+            SMS: {(apiStatus.sms_provider || 'disabled').toUpperCase()}
           </span>
 
           <span
@@ -132,7 +134,7 @@ export default function AdminDashboardPage() {
         </div>
 
         <Link
-          to="/settings"
+          to="/admin/integrations"
           className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold transition"
         >
           <Settings className="w-3.5 h-3.5" />
@@ -180,16 +182,9 @@ export default function AdminDashboardPage() {
             <div className="flex items-center justify-between text-xs">
               <span className="inline-flex items-center gap-2 text-slate-600">
                 <span className="w-2 h-2 rounded-full bg-emerald-500" />
-                Sent (Live)
+                Sent
               </span>
               <span className="font-semibold text-slate-900">{breakdown.sent_live ?? 0}</span>
-            </div>
-            <div className="flex items-center justify-between text-xs">
-              <span className="inline-flex items-center gap-2 text-slate-600">
-                <span className="w-2 h-2 rounded-full bg-amber-500" />
-                Simulated (Test)
-              </span>
-              <span className="font-semibold text-slate-900">{breakdown.simulated ?? 0}</span>
             </div>
             <div className="flex items-center justify-between text-xs">
               <span className="inline-flex items-center gap-2 text-slate-600">
@@ -294,7 +289,7 @@ export default function AdminDashboardPage() {
           <h3 className="text-sm font-semibold text-slate-900 mb-4">Quick Admin Actions</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
             <Link
-              to="/admin/users"
+              to="/admin/customers"
               className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-emerald-200 transition"
             >
               <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600">
@@ -320,7 +315,7 @@ export default function AdminDashboardPage() {
             </Link>
 
             <Link
-              to="/admin/logs"
+              to="/admin/activity-logs"
               className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-sky-200 transition"
             >
               <div className="p-2.5 rounded-xl bg-sky-50 text-sky-600">
@@ -333,7 +328,7 @@ export default function AdminDashboardPage() {
             </Link>
 
             <Link
-              to="/settings"
+              to="/admin/integrations"
               className="flex items-center gap-3.5 p-4 rounded-xl border border-slate-100 bg-slate-50/70 hover:bg-white hover:border-indigo-200 transition"
             >
               <div className="p-2.5 rounded-xl bg-indigo-50 text-indigo-600">
@@ -352,7 +347,7 @@ export default function AdminDashboardPage() {
           <div className="flex items-center justify-between mb-4">
             <h3 className="text-sm font-semibold text-slate-900">Top Customers</h3>
             <Link
-              to="/admin/users"
+              to="/admin/customers"
               className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 hover:underline"
             >
               Manage all <ArrowRight className="w-3.5 h-3.5" />
@@ -393,7 +388,7 @@ export default function AdminDashboardPage() {
           <div className="px-5 py-4 border-b border-slate-100 flex items-center justify-between">
             <h3 className="text-sm font-semibold text-slate-900">Recent Platform Activity</h3>
             <Link
-              to="/admin/logs"
+              to="/admin/activity-logs"
               className="inline-flex items-center gap-1 text-xs font-medium text-emerald-600 hover:underline"
             >
               All logs <ArrowRight className="w-3.5 h-3.5" />

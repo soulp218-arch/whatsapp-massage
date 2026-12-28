@@ -224,6 +224,14 @@ class SuperAdminController extends Controller
             }
         }
 
+        if ($dateRange = $request->query('date_range')) {
+            if ($dateRange === 'today') {
+                $query->whereDate('created_at', now()->toDateString());
+            } elseif ($dateRange === '7days') {
+                $query->where('created_at', '>=', now()->subDays(7));
+            }
+        }
+
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where(function ($q) use ($search) {
                 $q->where('client_name', 'like', "%{$search}%")
@@ -232,11 +240,20 @@ class SuperAdminController extends Controller
             });
         }
 
+        $summary = [
+            'total' => (clone $query)->count(),
+            'sent' => (clone $query)->where('status', 'sent')->count(),
+            'failed' => (clone $query)->where('status', 'failed')->count(),
+            'whatsapp' => (clone $query)->where('channel', 'whatsapp')->count(),
+            'sms' => (clone $query)->where('channel', 'sms')->count(),
+        ];
+
         $perPage = min(max($request->integer('per_page', 25), 1), 200);
         $paginator = $query->paginate($perPage);
 
         return response()->json([
             'data' => $paginator->items(),
+            'summary' => $summary,
             'pagination' => [
                 'current_page' => $paginator->currentPage(),
                 'last_page' => $paginator->lastPage(),

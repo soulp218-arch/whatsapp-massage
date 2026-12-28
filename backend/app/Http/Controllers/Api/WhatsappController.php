@@ -67,7 +67,9 @@ class WhatsappController extends Controller
         }
 
         $mediaUrl = $validated['media_url'] ?? $settings->quick_media_url;
-        $templateName = $validated['template_name'] ?? $settings->default_template_name;
+        $templateName = array_key_exists('template_name', $validated)
+            ? $validated['template_name']
+            : $settings->default_template_name;
         $templateLang = $validated['template_lang'] ?? $settings->default_template_lang;
 
         $log = $this->whatsapp->sendToClient(
@@ -88,7 +90,7 @@ class WhatsappController extends Controller
         return response()->json([
             'message' => $log->status === 'failed'
                 ? ($log->error_message ?: 'Failed to send WhatsApp message')
-                : ($log->status === 'simulated' ? 'Test message simulated & logged' : 'WhatsApp message sent!'),
+                : 'WhatsApp message sent!',
             'data' => $log,
             'subscription' => $this->quota->summary($user),
         ], $statusCode);
@@ -127,7 +129,7 @@ class WhatsappController extends Controller
         }
 
         $user = $request->user();
-        $clientQuery = Client::whereIn('id', $validated['client_ids']);
+        $clientQuery = Client::with('user.apiConnection')->whereIn('id', $validated['client_ids']);
         if (! $user->isSuperAdmin()) {
             $clientQuery->where('user_id', $user->id);
         }
@@ -141,8 +143,8 @@ class WhatsappController extends Controller
             return response()->json(['message' => $quotaError], 402);
         }
 
-        // Queue larger batches (>10) so 300+ clients never hit HTTP timeout
-        if ($clients->count() > 10) {
+        // Queue only very large batches (>100) so 100-client campaigns execute immediately with live error reporting
+        if ($clients->count() > 100) {
             $this->quota->consume($user, $clients->count());
             foreach ($clients as $client) {
                 SendWhatsappMessageJob::dispatch(
@@ -164,11 +166,19 @@ class WhatsappController extends Controller
             ], 202);
         }
 
+        @set_time_limit(300);
         $sent = 0;
         $failed = 0;
+        $firstError = null;
         $logs = [];
 
-        foreach ($clients as $client) {
+        $clientsList = $clients->values();
+        foreach ($clientsList as $index => $client) {
+            if ($index > 0 && ! app()->runningUnitTests()) {
+                // Pace sequential requests (0.45s gap) so Meta does not burst-throttle bulk sends
+                usleep(450000);
+            }
+
             $log = $channel === 'sms'
                 ? $this->sms->sendToClient($client, $message)
                 : $this->whatsapp->sendToClient(
@@ -183,6 +193,9 @@ class WhatsappController extends Controller
             $logs[] = $log;
             if ($log->status === 'failed') {
                 $failed++;
+                if ($firstError === null && ! empty($log->error_message)) {
+                    $firstError = $log->error_message;
+                }
             } else {
                 $sent++;
             }
@@ -192,11 +205,28 @@ class WhatsappController extends Controller
             $this->quota->consume($user, $sent);
         }
 
+        if ($sent === 0 && $failed > 0) {
+            return response()->json([
+                'queued' => false,
+                'message' => "Delivery failed for {$failed} client(s): " . ($firstError ?: 'Unknown API error'),
+                'sent' => 0,
+                'failed' => $failed,
+                'first_error' => $firstError,
+                'logs' => $logs,
+                'subscription' => $this->quota->summary($user),
+            ], 422);
+        }
+
+        $summaryMsg = $failed > 0
+            ? "Processed {$clients->count()} clients: {$sent} sent, {$failed} failed (" . ($firstError ?: 'see Message Logs') . ').'
+            : "Successfully sent to {$sent} client(s)!";
+
         return response()->json([
             'queued' => false,
-            'message' => "Processed {$clients->count()} clients: {$sent} sent, {$failed} failed.",
+            'message' => $summaryMsg,
             'sent' => $sent,
             'failed' => $failed,
+            'first_error' => $firstError,
             'logs' => $logs,
             'subscription' => $this->quota->summary($user),
         ]);
@@ -222,6 +252,14 @@ class WhatsappController extends Controller
             }
         }
 
+        if ($dateRange = $request->query('date_range')) {
+            if ($dateRange === 'today') {
+                $query->whereDate('created_at', now()->toDateString());
+            } elseif ($dateRange === '7days') {
+                $query->where('created_at', '>=', now()->subDays(7));
+            }
+        }
+
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where(function ($q) use ($search) {
                 $q->where('client_name', 'like', "%{$search}%")
@@ -230,11 +268,20 @@ class WhatsappController extends Controller
             });
         }
 
+        $summary = [
+            'total' => (clone $query)->count(),
+            'sent' => (clone $query)->where('status', 'sent')->count(),
+            'failed' => (clone $query)->where('status', 'failed')->count(),
+            'whatsapp' => (clone $query)->where('channel', 'whatsapp')->count(),
+            'sms' => (clone $query)->where('channel', 'sms')->count(),
+        ];
+
         $perPage = min(max($request->integer('per_page', 25), 1), 200);
         $paginator = $query->paginate($perPage);
 
         return response()->json([
             'data' => $paginator->items(),
+            'summary' => $summary,
             'pagination' => [
                 'current_page' => $paginator->currentPage(),
                 'last_page' => $paginator->lastPage(),
@@ -258,7 +305,7 @@ class WhatsappController extends Controller
     public function updateSettings(Request $request): JsonResponse
     {
         $validated = $request->validate([
-            'provider' => ['required', Rule::in(['test', 'meta_cloud', 'msg91', 'custom'])],
+            'provider' => ['required', Rule::in(['meta_cloud', 'msg91', 'custom'])],
             'api_url' => ['nullable', 'url', 'max:500'],
             'phone_number_id' => ['nullable', 'string', 'max:100'],
             'meta_app_id' => ['nullable', 'string', 'max:100'],
@@ -270,7 +317,7 @@ class WhatsappController extends Controller
             'quick_media_url' => ['nullable', 'url', 'max:1000'],
             'default_template_name' => ['nullable', 'string', 'max:255'],
             'default_template_lang' => ['nullable', 'string', 'max:20'],
-            'sms_provider' => ['nullable', Rule::in(['disabled', 'test', 'fast2sms', 'twilio', 'msg91', 'custom_sms'])],
+            'sms_provider' => ['nullable', Rule::in(['disabled', 'fast2sms', 'twilio', 'msg91', 'custom_sms'])],
             'sms_api_url' => ['nullable', 'url', 'max:500'],
             'sms_api_key' => ['nullable', 'string', 'max:2000'],
             'sms_sender_id' => ['nullable', 'string', 'max:50'],

@@ -56,24 +56,11 @@ class SmsService
 
         $provider = $settings->sms_provider ?? 'test';
 
-        if ($provider === 'disabled') {
+        if ($provider === 'disabled' || $provider === 'test' || empty($provider)) {
             return WhatsappLog::create([
                 ...$logData,
                 'status' => 'failed',
-                'error_message' => 'SMS channel is disabled in API Settings.',
-            ]);
-        }
-
-        if ($provider === 'test') {
-            return WhatsappLog::create([
-                ...$logData,
-                'status' => 'simulated',
-                'response_payload' => json_encode([
-                    'simulated' => true,
-                    'channel' => 'sms',
-                    'to' => $e164,
-                    'note' => 'SMS Test Mode active. Configure Fast2SMS, Twilio, or Custom SMS API in Settings for live SMS.',
-                ]),
+                'error_message' => 'SMS Gateway is not configured. Configure Fast2SMS, MSG91, or Twilio in Master API Settings.',
             ]);
         }
 

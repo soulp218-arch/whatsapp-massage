@@ -6,11 +6,13 @@ import Pagination from '../components/Pagination';
 
 export default function LogsPage({ notify }) {
   const [logs, setLogs] = useState([]);
+  const [summary, setSummary] = useState(null);
   const [pagination, setPagination] = useState(null);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
   const [statusFilter, setStatusFilter] = useState('');
   const [channelFilter, setChannelFilter] = useState('');
+  const [dateRange, setDateRange] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -21,6 +23,7 @@ export default function LogsPage({ notify }) {
         params: {
           status: statusFilter,
           channel: channelFilter,
+          date_range: dateRange,
           search: search.trim(),
           page: targetPage,
           per_page: targetPerPage,
@@ -28,6 +31,7 @@ export default function LogsPage({ notify }) {
       })
       .then((res) => {
         setLogs(res.data.data || []);
+        setSummary(res.data.summary || null);
         setPagination(res.data.pagination || null);
       })
       .finally(() => setLoading(false));
@@ -40,7 +44,7 @@ export default function LogsPage({ notify }) {
     }, 250);
     return () => clearTimeout(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [statusFilter, channelFilter, search, perPage]);
+  }, [statusFilter, channelFilter, dateRange, search, perPage]);
 
   const filteredLogs = useMemo(() => logs, [logs]);
 
@@ -70,14 +74,17 @@ export default function LogsPage({ notify }) {
       notify('error', 'Client no longer exists');
       return;
     }
+    const tplMatch = (log.message || '').match(/^\[Template:\s*([^\]]+)\]\s*(.*)$/s);
+    const payload = {
+      channel: log.channel || 'whatsapp',
+      message: tplMatch ? (tplMatch[2] || 'Template resend') : log.message,
+      media_url: log.media_url,
+      template_name: tplMatch ? tplMatch[1].trim() : '',
+    };
     try {
-      const res = await api.post(`/whatsapp/send/${log.client_id}`, {
-        channel: log.channel || 'whatsapp',
-        message: log.message,
-        media_url: log.media_url,
-      });
+      const res = await api.post(`/whatsapp/send/${log.client_id}`, payload);
       notify('success', res.data.message);
-      fetchLogs();
+      fetchLogs(page, perPage);
     } catch (err) {
       notify('error', err.response?.data?.message || 'Resend failed');
     }
@@ -85,6 +92,29 @@ export default function LogsPage({ notify }) {
 
   return (
     <div className="space-y-4">
+      {summary && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+            <p className="text-[11px] font-semibold text-slate-400 uppercase">Total Logs</p>
+            <p className="text-xl font-bold text-slate-900 mt-1">{summary.total.toLocaleString()}</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+            <p className="text-[11px] font-semibold text-emerald-600 uppercase">Sent</p>
+            <p className="text-xl font-bold text-emerald-700 mt-1">{summary.sent.toLocaleString()}</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+            <p className="text-[11px] font-semibold text-rose-500 uppercase">Failed</p>
+            <p className="text-xl font-bold text-rose-600 mt-1">{summary.failed.toLocaleString()}</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+            <p className="text-[11px] font-semibold text-slate-400 uppercase">WhatsApp / SMS</p>
+            <p className="text-xl font-bold text-slate-900 mt-1">
+              {summary.whatsapp} / {summary.sms}
+            </p>
+          </div>
+        </div>
+      )}
+
       <div className="bg-white rounded-2xl border border-slate-200 p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <h3 className="font-semibold text-slate-900 text-sm">Message Logs</h3>
@@ -116,9 +146,18 @@ export default function LogsPage({ notify }) {
             className="text-sm border border-slate-200 rounded-xl px-3 py-1.5 bg-white"
           >
             <option value="">All Status</option>
-            <option value="sent">Sent (Live)</option>
-            <option value="simulated">Simulated (Test)</option>
+            <option value="sent">Sent</option>
             <option value="failed">Failed</option>
+          </select>
+
+          <select
+            value={dateRange}
+            onChange={(e) => setDateRange(e.target.value)}
+            className="text-sm border border-slate-200 rounded-xl px-3 py-1.5 bg-white"
+          >
+            <option value="">All Time</option>
+            <option value="today">Today</option>
+            <option value="7days">Last 7 Days</option>
           </select>
         </div>
 

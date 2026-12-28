@@ -45,5 +45,9 @@ class SendWhatsappMessageJob implements ShouldQueue
             $this->templateLang,
             $this->sendBodyParam
         );
+
+        if (! app()->runningUnitTests()) {
+            sleep(1);
+        }
     }
 }

@@ -38,6 +38,7 @@ export default function ClientsPage({ notify, askConfirm }) {
   const [statusFilter, setStatusFilter] = useState('');
   const [sendStatusFilter, setSendStatusFilter] = useState('');
   const [selectedIds, setSelectedIds] = useState([]);
+  const [selectAllMatching, setSelectAllMatching] = useState(false);
   const [sendingId, setSendingId] = useState(null);
   const [sendingSmsId, setSendingSmsId] = useState(null);
   const [bulkDeleting, setBulkDeleting] = useState(false);
@@ -72,6 +73,7 @@ export default function ClientsPage({ notify, askConfirm }) {
         setClients(res.data.data || []);
         setPagination(res.data.pagination || null);
         setSelectedIds([]);
+        setSelectAllMatching(false);
       })
       .catch(() => notify('error', 'Failed to load clients'))
       .finally(() => setLoading(false));
@@ -87,12 +89,14 @@ export default function ClientsPage({ notify, askConfirm }) {
   }, [search, statusFilter, sendStatusFilter, perPage]);
 
   const toggleSelect = (id) => {
+    setSelectAllMatching(false);
     setSelectedIds((prev) =>
       prev.includes(id) ? prev.filter((item) => item !== id) : [...prev, id]
     );
   };
 
   const toggleAll = () => {
+    setSelectAllMatching(false);
     if (selectedIds.length === clients.length) {
       setSelectedIds([]);
     } else {
@@ -158,18 +162,28 @@ export default function ClientsPage({ notify, askConfirm }) {
   };
 
   const handleBulkDelete = () => {
-    if (selectedIds.length === 0) return;
+    if (selectedIds.length === 0 && !selectAllMatching) return;
+    const countLabel = selectAllMatching ? pagination?.total || selectedIds.length : selectedIds.length;
     askConfirm({
       title: 'Delete Selected Clients',
-      message: `Are you sure you want to delete ${selectedIds.length} selected client(s)?`,
-      confirmLabel: `Delete (${selectedIds.length})`,
+      message: `Are you sure you want to delete ${countLabel} selected client(s) across ${selectAllMatching ? 'all pages' : 'this selection'}?`,
+      confirmLabel: `Delete (${countLabel})`,
       onConfirm: async () => {
         setBulkDeleting(true);
         try {
-          const res = await api.post('/clients/bulk-delete', { client_ids: selectedIds });
+          const payload = selectAllMatching
+            ? {
+                all_matching: true,
+                search,
+                status: statusFilter,
+                send_status: sendStatusFilter,
+              }
+            : { client_ids: selectedIds };
+          const res = await api.post('/clients/bulk-delete', payload);
           notify('success', res.data.message);
           setSelectedIds([]);
-          fetchClients();
+          setSelectAllMatching(false);
+          fetchClients(1, perPage);
         } catch (err) {
           notify('error', err.response?.data?.message || 'Failed to delete selected clients');
         } finally {
@@ -177,6 +191,27 @@ export default function ClientsPage({ notify, askConfirm }) {
         }
       },
     });
+  };
+
+  const handleNavigateCampaign = async (targetPath) => {
+    if (!selectAllMatching) {
+      navigate(targetPath, { state: { selectedIds } });
+      return;
+    }
+    try {
+      const res = await api.get('/clients', {
+        params: {
+          search,
+          status: statusFilter,
+          send_status: sendStatusFilter,
+          per_page: 'all',
+        },
+      });
+      const allIds = (res.data.data || []).map((c) => c.id);
+      navigate(targetPath, { state: { selectedIds: allIds } });
+    } catch {
+      notify('error', 'Failed to load all matching contacts');
+    }
   };
 
   // 1-Click Direct Send (WhatsApp)
@@ -372,9 +407,24 @@ export default function ClientsPage({ notify, askConfirm }) {
       {/* Bulk action bar */}
       {selectedIds.length > 0 && (
         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl px-4 py-3 flex flex-wrap items-center justify-between gap-3">
-          <span className="text-sm font-medium text-emerald-900">
-            {selectedIds.length} client(s) selected
-          </span>
+          <div className="flex flex-wrap items-center gap-2 text-sm font-medium text-emerald-900">
+            <span>
+              {selectAllMatching
+                ? `All ${pagination?.total ?? selectedIds.length} matching client(s) selected`
+                : `${selectedIds.length} client(s) on this page selected`}
+            </span>
+            {!selectAllMatching &&
+              selectedIds.length === clients.length &&
+              (pagination?.total ?? 0) > clients.length && (
+                <button
+                  type="button"
+                  onClick={() => setSelectAllMatching(true)}
+                  className="text-xs font-bold text-emerald-700 underline hover:text-emerald-900 cursor-pointer"
+                >
+                  Select all {pagination.total} matching clients
+                </button>
+              )}
+          </div>
           <div className="flex flex-wrap items-center gap-2">
             <button
               onClick={handleBulkDelete}
@@ -386,17 +436,21 @@ export default function ClientsPage({ notify, askConfirm }) {
               ) : (
                 <Trash2 className="w-3.5 h-3.5" />
               )}
-              {bulkDeleting ? 'Deleting...' : 'Delete Selected'}
+              {bulkDeleting
+                ? 'Deleting...'
+                : selectAllMatching
+                  ? `Delete All (${pagination?.total ?? selectedIds.length})`
+                  : 'Delete Selected'}
             </button>
             <button
-              onClick={() => navigate('/sms', { state: { selectedIds } })}
+              onClick={() => handleNavigateCampaign('/campaigns/sms')}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-sky-600 hover:bg-sky-700 text-white cursor-pointer"
             >
               <Smartphone className="w-3.5 h-3.5" />
               Send SMS
             </button>
             <button
-              onClick={() => navigate('/whatsapp', { state: { selectedIds } })}
+              onClick={() => handleNavigateCampaign('/campaigns/whatsapp')}
               className="inline-flex items-center gap-1.5 px-3.5 py-1.5 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white cursor-pointer"
             >
               <Send className="w-3.5 h-3.5" />

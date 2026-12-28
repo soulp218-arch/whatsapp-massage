@@ -16,7 +16,7 @@ class ClientController extends Controller
         $user = $request->user();
         $query = Client::query()
             ->withCount([
-                'whatsappLogs as sent_count' => fn ($q) => $q->whereIn('status', ['sent', 'simulated']),
+                'whatsappLogs as sent_count' => fn ($q) => $q->where('status', 'sent'),
                 'whatsappLogs as failed_count' => fn ($q) => $q->where('status', 'failed'),
             ])
             ->latest();
@@ -147,15 +147,45 @@ class ClientController extends Controller
     {
         $user = $request->user();
         $validated = $request->validate([
-            'client_ids' => ['required', 'array', 'min:1'],
+            'all_matching' => ['nullable', 'boolean'],
+            'client_ids' => ['required_without:all_matching', 'array'],
             'client_ids.*' => ['integer', 'exists:clients,id'],
+            'search' => ['nullable', 'string'],
+            'status' => ['nullable', 'string'],
+            'send_status' => ['nullable', 'string'],
         ]);
 
-        $query = Client::whereIn('id', $validated['client_ids']);
-        if (! $user->isSuperAdmin()) {
-            $query->where('user_id', $user->id);
+        if (! empty($validated['all_matching'])) {
+            $query = Client::query();
+            if (! $user->isSuperAdmin()) {
+                $query->where('user_id', $user->id);
+            }
+            if ($search = trim((string) ($validated['search'] ?? ''))) {
+                $query->where(function ($q) use ($search) {
+                    $q->where('name', 'like', "%{$search}%")
+                        ->orWhere('phone', 'like', "%{$search}%")
+                        ->orWhere('email', 'like', "%{$search}%");
+                });
+            }
+            if (! empty($validated['status']) && in_array($validated['status'], ['active', 'inactive'], true)) {
+                $query->where('status', $validated['status']);
+            }
+            $sendStatus = $validated['send_status'] ?? '';
+            if ($sendStatus === 'sent') {
+                $query->whereHas('whatsappLogs', fn ($q) => $q->where('status', 'sent'));
+            } elseif ($sendStatus === 'not_sent') {
+                $query->whereDoesntHave('whatsappLogs', fn ($q) => $q->where('status', 'sent'));
+            } elseif ($sendStatus === 'failed') {
+                $query->whereHas('whatsappLogs', fn ($q) => $q->where('status', 'failed'));
+            }
+            $deleted = $query->delete();
+        } else {
+            $query = Client::whereIn('id', $validated['client_ids'] ?? []);
+            if (! $user->isSuperAdmin()) {
+                $query->where('user_id', $user->id);
+            }
+            $deleted = $query->delete();
         }
-        $deleted = $query->delete();
 
         return response()->json([
             'message' => "{$deleted} client(s) deleted successfully",

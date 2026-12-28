@@ -376,8 +376,7 @@ export default function SettingsPage({ notify, askConfirm, onSettingsSaved }) {
             <div>
               <h3 className="font-semibold text-slate-900">WhatsApp Client API Configuration</h3>
               <p className="text-xs text-slate-500">
-                Enter your WhatsApp API credentials below. Until you add a live API key, you can
-                test the 1-click flow using <strong>Test Mode</strong>.
+                Configure your live WhatsApp Business API credentials below (Meta Cloud, MSG91, or Custom REST API).
               </p>
             </div>
           </div>
@@ -387,11 +386,10 @@ export default function SettingsPage({ notify, askConfirm, onSettingsSaved }) {
               API Provider Mode
             </label>
             <select
-              value={form.provider}
+              value={form.provider === 'test' ? 'meta_cloud' : form.provider}
               onChange={(e) => setForm({ ...form, provider: e.target.value })}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white"
             >
-              <option value="test">Test Mode (Simulated - No API Key Needed)</option>
               <option value="meta_cloud">Meta WhatsApp Cloud API (Official)</option>
               <option value="msg91">MSG91 WhatsApp API</option>
               <option value="custom">Custom Client API (REST Endpoint)</option>
@@ -569,16 +567,15 @@ export default function SettingsPage({ notify, askConfirm, onSettingsSaved }) {
           <div>
             <label className="block text-xs font-medium text-slate-600 mb-1">SMS Provider</label>
             <select
-              value={form.sms_provider}
+              value={form.sms_provider === 'test' ? 'disabled' : form.sms_provider}
               onChange={(e) => setForm({ ...form, sms_provider: e.target.value })}
               className="w-full px-3 py-2 text-sm border border-slate-200 rounded-xl bg-white"
             >
-              <option value="test">Test Mode (Simulated - No SMS Key Needed)</option>
+              <option value="disabled">Disabled</option>
               <option value="fast2sms">Fast2SMS (India)</option>
               <option value="msg91">MSG91 (India)</option>
               <option value="twilio">Twilio SMS</option>
               <option value="custom_sms">Custom SMS REST API</option>
-              <option value="disabled">Disabled</option>
             </select>
           </div>
 
@@ -778,6 +775,8 @@ export default function SettingsPage({ notify, askConfirm, onSettingsSaved }) {
                     Meta App ID *
                   </label>
                   <input
+                    name="meta_app_id_field"
+                    autoComplete="off"
                     value={connectForm.meta_app_id}
                     onChange={(e) =>
                       setConnectForm({ ...connectForm, meta_app_id: e.target.value })
@@ -792,6 +791,8 @@ export default function SettingsPage({ notify, askConfirm, onSettingsSaved }) {
                     Embedded Signup Config ID *
                   </label>
                   <input
+                    name="meta_config_id_field"
+                    autoComplete="off"
                     value={connectForm.meta_config_id}
                     onChange={(e) =>
                       setConnectForm({ ...connectForm, meta_config_id: e.target.value })
@@ -807,6 +808,8 @@ export default function SettingsPage({ notify, askConfirm, onSettingsSaved }) {
                   </label>
                   <input
                     type="password"
+                    name="meta_app_secret_field"
+                    autoComplete="new-password"
                     value={connectForm.meta_app_secret}
                     onChange={(e) =>
                       setConnectForm({ ...connectForm, meta_app_secret: e.target.value })

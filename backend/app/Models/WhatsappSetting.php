@@ -48,11 +48,11 @@ class WhatsappSetting extends Model
     public static function current(): self
     {
         return self::firstOrCreate([], [
-            'provider' => 'test',
+            'provider' => 'meta_cloud',
             'default_country_code' => '91',
             'quick_message' => 'Hello {{name}}, thanks for connecting with us! Here is our latest update.',
             'default_template_lang' => 'en_US',
-            'sms_provider' => 'test',
+            'sms_provider' => 'disabled',
             'sms_auto_fallback' => false,
         ]);
     }

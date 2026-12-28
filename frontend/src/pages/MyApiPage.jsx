@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { Link } from 'react-router-dom';
 import {
   ArrowRight,
   BadgeCheck,
@@ -10,6 +11,7 @@ import {
   MessageSquare,
   PlugZap,
   RefreshCw,
+  Send,
   ShieldCheck,
   Sparkles,
   Terminal,
@@ -247,79 +249,115 @@ export default function MyApiPage({ notify, askConfirm }) {
             </div>
           </div>
 
-          {/* Right Meta Embedded Signup Action Card */}
+          {/* Right Card: Platform Status OR Meta Embedded Signup (only when mode === 'custom') */}
           <div className="lg:col-span-5">
-            <div className="rounded-2xl border border-white/15 bg-white/10 p-5 backdrop-blur-md">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2.5">
-                  <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-cyan-400 text-slate-950 shadow-md">
-                    <MessageSquare className="h-5 w-5" />
+            {isPlatformActive ? (
+              <div className="rounded-2xl border border-emerald-400/25 bg-white/10 p-5 backdrop-blur-md space-y-4">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-emerald-400 to-cyan-400 text-slate-950 shadow-md">
+                      <Zap className="h-5 w-5" />
+                    </div>
+                    <div>
+                      <p className="text-xs font-bold text-white">Platform Managed Gateway</p>
+                      <p className="text-[11px] text-slate-300">Zero configuration required</p>
+                    </div>
                   </div>
-                  <div>
-                    <p className="text-xs font-bold text-white">Meta Embedded Signup</p>
-                    <p className="text-[11px] text-slate-300">Official Facebook Business Link</p>
+                  <span className="rounded-full bg-emerald-400/20 px-2.5 py-0.5 text-[11px] font-bold text-emerald-300">
+                    Active
+                  </span>
+                </div>
+
+                <div className="space-y-2 rounded-xl bg-black/25 p-3.5 text-xs text-slate-200">
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">WhatsApp Delivery</span>
+                    <span className="font-semibold text-emerald-300">Ready</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">Normal SMS Fallback</span>
+                    <span className="font-semibold text-emerald-300">Supported</span>
+                  </div>
+                  <div className="flex items-center justify-between">
+                    <span className="text-slate-400">Bulk Campaigns</span>
+                    <span className="font-semibold text-emerald-300">100+ Batch Ready</span>
                   </div>
                 </div>
-                <span
-                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-                    isOwnMetaConnected
-                      ? 'bg-emerald-400/20 text-emerald-300'
-                      : isPlatformActive
-                        ? 'bg-cyan-400/20 text-cyan-200'
-                        : 'bg-amber-400/20 text-amber-200'
-                  }`}
-                >
-                  {isOwnMetaConnected
-                    ? 'Connected'
-                    : isPlatformActive
-                      ? 'Platform Active'
-                      : 'Not Linked'}
-                </span>
-              </div>
 
-              <div className="mt-4 space-y-2.5">
-                {isOwnMetaConnected ? (
-                  <div className="flex items-center justify-between rounded-xl bg-black/25 px-3.5 py-2.5 text-xs">
-                    <div>
-                      <p className="font-semibold text-white">
-                        {conn.meta_business_name || 'WhatsApp Business'}
-                      </p>
-                      <p className="text-[11px] text-emerald-300">
-                        {conn.meta_display_phone || `Phone ID: ${conn.meta_phone_number_id}`}
-                      </p>
+                <Link
+                  to="/campaigns/whatsapp"
+                  className="flex w-full items-center justify-center gap-2 rounded-xl bg-emerald-500 px-4 py-2.5 text-sm font-bold text-slate-950 shadow-lg transition hover:bg-emerald-400"
+                >
+                  <Send className="h-4 w-4" />
+                  Start Sending Broadcast
+                </Link>
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-white/15 bg-white/10 p-5 backdrop-blur-md">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-2.5">
+                    <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-sky-400 to-indigo-400 text-slate-950 shadow-md">
+                      <MessageSquare className="h-5 w-5" />
                     </div>
+                    <div>
+                      <p className="text-xs font-bold text-white">Meta Embedded Signup</p>
+                      <p className="text-[11px] text-slate-300">Connect Your Own Business Number</p>
+                    </div>
+                  </div>
+                  <span
+                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+                      isOwnMetaConnected
+                        ? 'bg-emerald-400/20 text-emerald-300'
+                        : 'bg-amber-400/20 text-amber-200'
+                    }`}
+                  >
+                    {isOwnMetaConnected ? 'Connected' : 'Not Linked'}
+                  </span>
+                </div>
+
+                <div className="mt-4 space-y-2.5">
+                  {isOwnMetaConnected ? (
+                    <div className="flex items-center justify-between rounded-xl bg-black/25 px-3.5 py-2.5 text-xs">
+                      <div>
+                        <p className="font-semibold text-white">
+                          {conn.meta_business_name || 'WhatsApp Business'}
+                        </p>
+                        <p className="text-[11px] text-emerald-300">
+                          {conn.meta_display_phone || `Phone ID: ${conn.meta_phone_number_id}`}
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={handleDisconnectMeta}
+                        className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30"
+                      >
+                        <Unplug className="h-3 w-3" />
+                        Disconnect
+                      </button>
+                    </div>
+                  ) : (
                     <button
                       type="button"
-                      onClick={handleDisconnectMeta}
-                      className="inline-flex items-center gap-1 rounded-lg bg-rose-500/20 px-2.5 py-1.5 text-[11px] font-semibold text-rose-200 hover:bg-rose-500/30"
+                      onClick={handleOneClickMetaConnect}
+                      disabled={connectingMeta}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1877F2] px-4 py-3 text-sm font-bold text-white shadow-lg transition hover:bg-[#166fe5] disabled:opacity-60 cursor-pointer"
                     >
-                      <Unplug className="h-3 w-3" />
-                      Disconnect
+                      {connectingMeta ? (
+                        <Loader2 className="h-4 w-4 animate-spin" />
+                      ) : (
+                        <ExternalLink className="h-4 w-4" />
+                      )}
+                      {connectingMeta ? 'Linking Meta Account...' : 'Continue with Facebook / Meta'}
                     </button>
-                  </div>
-                ) : (
-                  <button
-                    type="button"
-                    onClick={handleOneClickMetaConnect}
-                    disabled={connectingMeta}
-                    className="flex w-full items-center justify-center gap-2 rounded-xl bg-[#1877F2] px-4 py-3 text-sm font-bold text-white shadow-lg transition hover:bg-[#166fe5] disabled:opacity-60 cursor-pointer"
-                  >
-                    {connectingMeta ? (
-                      <Loader2 className="h-4 w-4 animate-spin" />
-                    ) : (
-                      <ExternalLink className="h-4 w-4" />
-                    )}
-                    {connectingMeta ? 'Linking Meta Account...' : 'Continue with Facebook / Meta'}
-                  </button>
-                )}
+                  )}
 
-                <p className="text-center text-[11px] text-slate-300">
-                  {conn?.embedded_signup?.ready
-                    ? 'Opens Meta popup to link your Business Manager & Phone Number in 1 click.'
-                    : 'Click to open the Meta WhatsApp Setup Wizard or enter credentials below.'}
-                </p>
+                  <p className="text-center text-[11px] text-slate-300">
+                    {conn?.embedded_signup?.ready
+                      ? 'Opens Meta popup to link your Business Manager & Phone Number in 1 click.'
+                      : 'Click to open the Meta WhatsApp Setup Wizard or enter credentials below.'}
+                  </p>
+                </div>
               </div>
-            </div>
+            )}
           </div>
         </div>
       </div>

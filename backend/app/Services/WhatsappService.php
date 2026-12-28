@@ -94,17 +94,11 @@ class WhatsappService
             'provider' => $settings->provider,
         ];
 
-        if ($settings->provider === 'test') {
+        if ($settings->provider === 'test' || empty($settings->provider)) {
             return WhatsappLog::create([
                 ...$logData,
-                'status' => 'simulated',
-                'response_payload' => json_encode([
-                    'simulated' => true,
-                    'to' => $phone,
-                    'type' => $type,
-                    'template' => $templateName,
-                    'note' => 'Test Mode active. Switch to Meta Cloud API or Custom Client API in Settings for live delivery.',
-                ]),
+                'status' => 'failed',
+                'error_message' => 'WhatsApp API is not configured. Connect Meta Cloud API, MSG91, or Custom API in Master API Settings.',
             ]);
         }
 

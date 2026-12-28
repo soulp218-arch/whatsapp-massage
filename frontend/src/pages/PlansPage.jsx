@@ -60,12 +60,6 @@ export default function PlansPage({ user, notify, onSubscriptionUpdated }) {
       });
       const data = orderRes.data;
 
-      if (data.demo_mode) {
-        setDemoOrder(data);
-        setBuyingPlanId(null);
-        return;
-      }
-
       const loaded = await loadRazorpayScript();
       if (!loaded) {
         notify('error', 'Failed to load Razorpay Checkout SDK.');
@@ -105,24 +99,6 @@ export default function PlansPage({ user, notify, onSubscriptionUpdated }) {
       rzp.open();
     } catch (err) {
       notify('error', err.response?.data?.message || 'Unable to initiate payment');
-    } finally {
-      setBuyingPlanId(null);
-    }
-  };
-
-  const handleConfirmDemoPayment = async () => {
-    if (!demoOrder) return;
-    setBuyingPlanId(demoOrder.plan.id);
-    try {
-      const verifyRes = await api.post('/billing/razorpay/verify', {
-        razorpay_order_id: demoOrder.order_id,
-        demo_mode: true,
-      });
-      setDemoOrder(null);
-      notify('success', verifyRes.data.message);
-      loadData();
-    } catch (err) {
-      notify('error', err.response?.data?.message || 'Payment failed');
     } finally {
       setBuyingPlanId(null);
     }
@@ -379,62 +355,6 @@ export default function PlansPage({ user, notify, onSubscriptionUpdated }) {
           </table>
         </div>
       </div>
-
-      {/* Demo Razorpay Modal */}
-      {demoOrder && (
-        <div className="fixed inset-0 bg-slate-900/50 z-50 flex items-center justify-center p-4">
-          <div className="bg-white rounded-2xl max-w-md w-full p-6 space-y-4 shadow-xl">
-            <div className="flex items-center justify-between">
-              <h3 className="font-bold text-slate-900">Razorpay Test Checkout</h3>
-              <button onClick={() => setDemoOrder(null)} className="text-slate-400 hover:text-slate-600">
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-            <p className="text-xs text-slate-500">
-              Razorpay live keys are not configured in Master API Settings yet, so this order is
-              running in <strong>Sandbox Demo Mode</strong>.
-            </p>
-            <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-1.5 text-xs">
-              <div className="flex justify-between">
-                <span className="text-slate-500">Plan</span>
-                <span className="font-semibold text-slate-900">
-                  {demoOrder.plan.name} ({demoOrder.billing_cycle || 'monthly'})
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Credits</span>
-                <span className="font-semibold text-slate-900">
-                  {(demoOrder.billing_cycle === 'yearly'
-                    ? demoOrder.plan.total_credits * 12
-                    : demoOrder.plan.total_credits
-                  ).toLocaleString()}{' '}
-                  ({demoOrder.plan.daily_limit}/day)
-                </span>
-              </div>
-              <div className="flex justify-between">
-                <span className="text-slate-500">Amount</span>
-                <span className="font-bold text-emerald-700">₹{demoOrder.amount_inr}</span>
-              </div>
-            </div>
-            <div className="flex justify-end gap-2">
-              <button
-                type="button"
-                onClick={() => setDemoOrder(null)}
-                className="px-4 py-2 text-xs rounded-xl border border-slate-200 text-slate-600"
-              >
-                Cancel
-              </button>
-              <button
-                type="button"
-                onClick={handleConfirmDemoPayment}
-                className="px-5 py-2 text-xs font-semibold rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white"
-              >
-                Simulate Payment Success
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

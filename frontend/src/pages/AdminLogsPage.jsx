@@ -5,11 +5,13 @@ import Pagination from '../components/Pagination';
 
 export default function AdminLogsPage() {
   const [logs, setLogs] = useState([]);
+  const [summary, setSummary] = useState(null);
   const [pagination, setPagination] = useState(null);
   const [page, setPage] = useState(1);
   const [perPage, setPerPage] = useState(25);
   const [channel, setChannel] = useState('');
   const [status, setStatus] = useState('');
+  const [dateRange, setDateRange] = useState('');
   const [search, setSearch] = useState('');
   const [loading, setLoading] = useState(true);
 
@@ -20,6 +22,7 @@ export default function AdminLogsPage() {
         params: {
           channel,
           status,
+          date_range: dateRange,
           search: search.trim(),
           page: targetPage,
           per_page: targetPerPage,
@@ -27,6 +30,7 @@ export default function AdminLogsPage() {
       })
       .then((res) => {
         setLogs(res.data.data || []);
+        setSummary(res.data.summary || null);
         setPagination(res.data.pagination || null);
       })
       .finally(() => setLoading(false));
@@ -39,10 +43,32 @@ export default function AdminLogsPage() {
     }, 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channel, status, search, perPage]);
+  }, [channel, status, dateRange, search, perPage]);
 
   return (
     <div className="space-y-4">
+      {summary && (
+        <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+            <p className="text-[11px] font-semibold text-slate-400 uppercase">Total Platform Logs</p>
+            <p className="text-xl font-bold text-slate-900 mt-1">{summary.total.toLocaleString()}</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+            <p className="text-[11px] font-semibold text-emerald-600 uppercase">Sent</p>
+            <p className="text-xl font-bold text-emerald-700 mt-1">{summary.sent.toLocaleString()}</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+            <p className="text-[11px] font-semibold text-rose-500 uppercase">Failed</p>
+            <p className="text-xl font-bold text-rose-600 mt-1">{summary.failed.toLocaleString()}</p>
+          </div>
+          <div className="bg-white rounded-2xl border border-slate-200/80 p-4">
+            <p className="text-[11px] font-semibold text-slate-400 uppercase">WhatsApp / SMS</p>
+            <p className="text-xl font-bold text-slate-900 mt-1">
+              {summary.whatsapp} / {summary.sms}
+            </p>
+          </div>
+        </div>
+      )}
       <div className="bg-white rounded-2xl border border-slate-200/80 p-4 flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-3">
           <h3 className="text-sm font-bold text-slate-900">Platform-Wide Activity Logs</h3>
@@ -72,8 +98,16 @@ export default function AdminLogsPage() {
           >
             <option value="">All Status</option>
             <option value="sent">Sent</option>
-            <option value="simulated">Simulated</option>
             <option value="failed">Failed</option>
+          </select>
+          <select
+            value={dateRange}
+            onChange={(e) => setDateRange(e.target.value)}
+            className="text-sm border border-slate-200 rounded-xl px-3 py-1.5 bg-white"
+          >
+            <option value="">All Time</option>
+            <option value="today">Today</option>
+            <option value="7days">Last 7 Days</option>
           </select>
         </div>
         <button

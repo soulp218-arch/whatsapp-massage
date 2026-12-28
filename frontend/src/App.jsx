@@ -14,6 +14,7 @@ import SendSmsPage from './pages/SendSmsPage';
 import CallingPage from './pages/CallingPage';
 import MyApiPage from './pages/MyApiPage';
 import TemplatesPage from './pages/TemplatesPage';
+import ServiceLockGate from './components/ServiceLockGate';
 import LogsPage from './pages/LogsPage';
 import PlansPage from './pages/PlansPage';
 import SettingsPage from './pages/SettingsPage';
@@ -254,9 +255,9 @@ export default function App() {
             element={
               user ? (
                 isSuperAdmin && viewMode === 'admin' ? (
-                  <Navigate to="/admin" replace />
+                  <Navigate to="/admin/overview" replace />
                 ) : (
-                  <DashboardPage user={user} />
+                  <Navigate to="/dashboard" replace />
                 )
               ) : (
                 <LandingPage />
@@ -264,27 +265,58 @@ export default function App() {
             }
           />
           <Route
-            path="/clients"
+            path="/dashboard"
+            element={
+              <DashboardPage
+                user={user}
+                notify={notify}
+                onSubscriptionUpdated={setSubscription}
+              />
+            }
+          />
+          <Route
+            path="/contacts"
             element={<ClientsPage notify={notify} askConfirm={askConfirm} />}
           />
-          <Route path="/whatsapp" element={<ComposePage notify={notify} />} />
-          <Route path="/compose" element={<ComposePage notify={notify} />} />
-          <Route path="/sms" element={<SendSmsPage notify={notify} />} />
           <Route
-            path="/calling"
-            element={<CallingPage user={user} notify={notify} askConfirm={askConfirm} />}
+            path="/campaigns/whatsapp"
+            element={
+              <ServiceLockGate subscription={subscription} isSuperAdmin={isSuperAdmin}>
+                <ComposePage notify={notify} />
+              </ServiceLockGate>
+            }
           />
           <Route
-            path="/templates"
-            element={<TemplatesPage notify={notify} askConfirm={askConfirm} />}
+            path="/campaigns/sms"
+            element={
+              <ServiceLockGate subscription={subscription} isSuperAdmin={isSuperAdmin}>
+                <SendSmsPage notify={notify} />
+              </ServiceLockGate>
+            }
           />
-          <Route path="/logs" element={<LogsPage notify={notify} />} />
           <Route
-            path="/my-api"
+            path="/calling-crm"
+            element={
+              <ServiceLockGate subscription={subscription} isSuperAdmin={isSuperAdmin} requiresCalling>
+                <CallingPage user={user} notify={notify} askConfirm={askConfirm} />
+              </ServiceLockGate>
+            }
+          />
+          <Route
+            path="/campaigns/templates"
+            element={
+              <ServiceLockGate subscription={subscription} isSuperAdmin={isSuperAdmin}>
+                <TemplatesPage notify={notify} askConfirm={askConfirm} />
+              </ServiceLockGate>
+            }
+          />
+          <Route path="/reports/logs" element={<LogsPage notify={notify} />} />
+          <Route
+            path="/settings/integrations"
             element={<MyApiPage notify={notify} askConfirm={askConfirm} />}
           />
           <Route
-            path="/plans"
+            path="/billing/plans"
             element={
               <PlansPage
                 user={user}
@@ -294,24 +326,35 @@ export default function App() {
             }
           />
 
+          {/* Legacy Customer Route Redirects */}
+          <Route path="/clients" element={<Navigate to="/contacts" replace />} />
+          <Route path="/whatsapp" element={<Navigate to="/campaigns/whatsapp" replace />} />
+          <Route path="/compose" element={<Navigate to="/campaigns/whatsapp" replace />} />
+          <Route path="/sms" element={<Navigate to="/campaigns/sms" replace />} />
+          <Route path="/calling" element={<Navigate to="/calling-crm" replace />} />
+          <Route path="/templates" element={<Navigate to="/campaigns/templates" replace />} />
+          <Route path="/logs" element={<Navigate to="/reports/logs" replace />} />
+          <Route path="/my-api" element={<Navigate to="/settings/integrations" replace />} />
+          <Route path="/plans" element={<Navigate to="/billing/plans" replace />} />
+
           {/* Super Admin Routes */}
           <Route
-            path="/admin"
-            element={isSuperAdmin ? <AdminDashboardPage /> : <Navigate to="/" replace />}
+            path="/admin/overview"
+            element={isSuperAdmin ? <AdminDashboardPage /> : <Navigate to="/dashboard" replace />}
           />
           <Route
-            path="/admin/users"
+            path="/admin/customers"
             element={
-              isSuperAdmin ? <AdminUsersPage notify={notify} /> : <Navigate to="/" replace />
+              isSuperAdmin ? <AdminUsersPage notify={notify} /> : <Navigate to="/dashboard" replace />
             }
           />
           <Route
-            path="/admin/calling"
+            path="/admin/calling-desk"
             element={
               isSuperAdmin ? (
                 <CallingPage user={user} notify={notify} askConfirm={askConfirm} />
               ) : (
-                <Navigate to="/" replace />
+                <Navigate to="/dashboard" replace />
               )
             }
           />
@@ -321,16 +364,16 @@ export default function App() {
               isSuperAdmin ? (
                 <AdminPlansPage notify={notify} askConfirm={askConfirm} />
               ) : (
-                <Navigate to="/" replace />
+                <Navigate to="/dashboard" replace />
               )
             }
           />
           <Route
-            path="/admin/logs"
-            element={isSuperAdmin ? <AdminLogsPage /> : <Navigate to="/" replace />}
+            path="/admin/activity-logs"
+            element={isSuperAdmin ? <AdminLogsPage /> : <Navigate to="/dashboard" replace />}
           />
           <Route
-            path="/settings"
+            path="/admin/integrations"
             element={
               isSuperAdmin ? (
                 <SettingsPage
@@ -339,10 +382,17 @@ export default function App() {
                   onSettingsSaved={setProvider}
                 />
               ) : (
-                <Navigate to="/" replace />
+                <Navigate to="/dashboard" replace />
               )
             }
           />
+
+          {/* Legacy Admin Route Redirects */}
+          <Route path="/admin" element={<Navigate to="/admin/overview" replace />} />
+          <Route path="/admin/users" element={<Navigate to="/admin/customers" replace />} />
+          <Route path="/admin/calling" element={<Navigate to="/admin/calling-desk" replace />} />
+          <Route path="/admin/logs" element={<Navigate to="/admin/activity-logs" replace />} />
+          <Route path="/settings" element={<Navigate to="/admin/integrations" replace />} />
         </Route>
 
         <Route path="*" element={<Navigate to={user ? defaultHome : '/login'} replace />} />
