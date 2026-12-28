@@ -254,6 +254,7 @@ class SuperAdminController extends Controller
         return response()->json([
             'data' => $paginator->items(),
             'summary' => $summary,
+            'customers' => User::where('role', 'customer')->orderBy('name')->get(['id', 'name', 'email']),
             'pagination' => [
                 'current_page' => $paginator->currentPage(),
                 'last_page' => $paginator->lastPage(),

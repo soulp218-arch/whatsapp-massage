@@ -525,6 +525,25 @@ export default function ComposePage({ notify }) {
                 </button>
               )}
             </div>
+            {mediaUrl && !imageError && (
+              <div className="flex items-center gap-3 rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5">
+                <img
+                  src={mediaUrl}
+                  alt="Uploaded media"
+                  onError={() => setImageError(true)}
+                  className="h-12 w-12 rounded-lg object-cover border border-emerald-200 shrink-0"
+                />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs font-semibold text-emerald-900">Image Ready</p>
+                  <p className="truncate text-[11px] text-emerald-700">{mediaUrl}</p>
+                </div>
+              </div>
+            )}
+            {mode === 'template' && mediaUrl && (
+              <p className="text-[11px] text-amber-700 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
+                Note: Meta Templates only deliver an image if that template was approved with an <strong>Image Header</strong>. For any image + caption without a template header, switch to the <strong>WhatsApp Post</strong> tab.
+              </p>
+            )}
           </div>
 
         {/* Footer Action Bar */}

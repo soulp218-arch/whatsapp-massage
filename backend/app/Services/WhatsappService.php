@@ -4,6 +4,7 @@ namespace App\Services;
 
 use App\Models\Client;
 use App\Models\WhatsappLog;
+use App\Models\WhatsappMessage;
 use App\Models\WhatsappSetting;
 use Illuminate\Support\Facades\Http;
 use Throwable;
@@ -189,12 +190,12 @@ class WhatsappService
         if ($mediaUrl) {
             $localPath = $this->resolveLocalMediaPath($mediaUrl);
             if ($localPath !== null) {
-                $mediaId = $this->uploadMediaToMeta($baseUrl, $settings->phone_number_id, $settings->access_token, $localPath);
+                [$mediaId, $uploadError] = $this->uploadMediaToMeta($baseUrl, $settings->phone_number_id, $settings->access_token, $localPath);
                 if (! $mediaId) {
                     return WhatsappLog::create([
                         ...$logData,
                         'status' => 'failed',
-                        'error_message' => 'Failed to upload local image to Meta Cloud API.',
+                        'error_message' => $uploadError ?: 'Failed to upload local image to Meta Cloud API.',
                     ]);
                 }
                 $imagePayload = ['id' => $mediaId];
@@ -246,6 +247,21 @@ class WhatsappService
             ->post($endpoint, $payload);
 
         if ($response->successful()) {
+            $wamid = $response->json('messages.0.id');
+            WhatsappMessage::create([
+                'user_id' => $client->user_id,
+                'client_id' => $client->id,
+                'phone' => $phone,
+                'contact_name' => $client->name,
+                'direction' => 'outbound',
+                'message_type' => $type,
+                'body' => $logData['message'],
+                'media_url' => $mediaUrl,
+                'wamid' => $wamid,
+                'status' => 'sent',
+                'is_read' => true,
+            ]);
+
             return WhatsappLog::create([
                 ...$logData,
                 'status' => 'sent',
@@ -264,7 +280,7 @@ class WhatsappService
     private function resolveLocalMediaPath(string $mediaUrl): ?string
     {
         $path = parse_url($mediaUrl, PHP_URL_PATH);
-        if (! is_string($path) || ! preg_match('#/storage/media/([A-Za-z0-9._-]+)$#', $path, $matches)) {
+        if (! is_string($path) || ! preg_match('#/(?:storage|api)/media/([A-Za-z0-9._-]+)$#', $path, $matches)) {
             return null;
         }
 
@@ -272,7 +288,10 @@ class WhatsappService
         return is_file($fullPath) ? $fullPath : null;
     }
 
-    private function uploadMediaToMeta(string $baseUrl, string $phoneNumberId, string $accessToken, string $filePath): ?string
+    /**
+     * @return array{0: ?string, 1: ?string} [mediaId, errorMessage]
+     */
+    private function uploadMediaToMeta(string $baseUrl, string $phoneNumberId, string $accessToken, string $filePath): array
     {
         $ext = strtolower(pathinfo($filePath, PATHINFO_EXTENSION));
         $mimeMap = [
@@ -286,15 +305,25 @@ class WhatsappService
         ];
         $mime = $mimeMap[$ext] ?? 'application/octet-stream';
 
+        $contents = @file_get_contents($filePath);
+        if ($contents === false) {
+            return [null, 'Could not read local media file from disk.'];
+        }
+
         $res = Http::withToken($accessToken)
-            ->timeout(30)
-            ->attach('file', fopen($filePath, 'r'), basename($filePath), ['Content-Type' => $mime])
+            ->timeout(60)
+            ->attach('file', $contents, basename($filePath), ['Content-Type' => $mime])
             ->post("{$baseUrl}/{$phoneNumberId}/media", [
                 'messaging_product' => 'whatsapp',
                 'type' => $mime,
             ]);
 
-        return $res->successful() ? $res->json('id') : null;
+        if ($res->successful() && $res->json('id')) {
+            return [(string) $res->json('id'), null];
+        }
+
+        $err = $res->json('error.message') ?? "Meta media upload failed (HTTP {$res->status()})";
+        return [null, $err];
     }
 
     private function sendViaCustomApi(
@@ -327,6 +356,21 @@ class WhatsappService
         ]);
 
         if ($response->successful()) {
+            $wamid = $response->json('messages.0.id');
+            WhatsappMessage::create([
+                'user_id' => $client->user_id,
+                'client_id' => $client->id,
+                'phone' => $phone,
+                'contact_name' => $client->name,
+                'direction' => 'outbound',
+                'message_type' => $type,
+                'body' => $logData['message'],
+                'media_url' => $mediaUrl,
+                'wamid' => $wamid,
+                'status' => 'sent',
+                'is_read' => true,
+            ]);
+
             return WhatsappLog::create([
                 ...$logData,
                 'status' => 'sent',

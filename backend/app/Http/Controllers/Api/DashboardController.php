@@ -22,13 +22,8 @@ class DashboardController extends Controller
         $user = $request->user();
         $settings = WhatsappSetting::current();
 
-        $clientQuery = Client::query();
-        $logQuery = WhatsappLog::query();
-
-        if (! $user->isSuperAdmin()) {
-            $clientQuery->where('user_id', $user->id);
-            $logQuery->where('user_id', $user->id);
-        }
+        $clientQuery = Client::where('user_id', $user->id);
+        $logQuery = WhatsappLog::where('user_id', $user->id);
 
         $totalClients = (clone $clientQuery)->count();
         $activeClients = (clone $clientQuery)->where('status', 'active')->count();

@@ -13,6 +13,7 @@ class WhatsappSetting extends Model
         'meta_app_id',
         'meta_app_secret',
         'meta_config_id',
+        'webhook_verify_token',
         'waba_id',
         'business_name',
         'connected_phone',
@@ -54,6 +55,7 @@ class WhatsappSetting extends Model
             'default_template_lang' => 'en_US',
             'sms_provider' => 'disabled',
             'sms_auto_fallback' => false,
+            'webhook_verify_token' => 'wa_client_verify_2026',
         ]);
     }
 }

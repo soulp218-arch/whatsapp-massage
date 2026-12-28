@@ -16,10 +16,7 @@ class TemplateController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $query = WhatsappTemplate::latest();
-        if (! $user->isSuperAdmin()) {
-            $query->where('user_id', $user->id);
-        }
+        $query = WhatsappTemplate::where('user_id', $user->id)->latest();
 
         return response()->json([
             'data' => $query->get(),

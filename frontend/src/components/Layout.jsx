@@ -54,6 +54,7 @@ export default function Layout({
       title: 'WHATSAPP',
       items: [
         { to: '/campaigns/whatsapp', label: 'Send WhatsApp', icon: MessageSquare },
+        { to: '/inbox/live-chat', label: 'Live Chat Inbox', icon: MessageSquare },
         { to: '/campaigns/templates', label: 'Create Template', icon: FileCode2 },
       ],
     },
@@ -133,6 +134,7 @@ export default function Layout({
             {group.items.map(({ to, label, icon: Icon, end }) => {
               const needsSub = [
                 '/campaigns/whatsapp',
+                '/inbox/live-chat',
                 '/campaigns/templates',
                 '/campaigns/sms',
                 '/calling-crm',

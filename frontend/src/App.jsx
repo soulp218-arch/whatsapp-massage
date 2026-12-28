@@ -12,6 +12,7 @@ import ClientsPage from './pages/ClientsPage';
 import ComposePage from './pages/ComposePage';
 import SendSmsPage from './pages/SendSmsPage';
 import CallingPage from './pages/CallingPage';
+import LiveChatPage from './pages/LiveChatPage';
 import MyApiPage from './pages/MyApiPage';
 import TemplatesPage from './pages/TemplatesPage';
 import ServiceLockGate from './components/ServiceLockGate';
@@ -286,6 +287,15 @@ export default function App() {
               </ServiceLockGate>
             }
           />
+          <Route
+            path="/inbox/live-chat"
+            element={
+              <ServiceLockGate subscription={subscription} isSuperAdmin={isSuperAdmin}>
+                <LiveChatPage notify={notify} />
+              </ServiceLockGate>
+            }
+          />
+          <Route path="/live-chat" element={<Navigate to="/inbox/live-chat" replace />} />
           <Route
             path="/campaigns/sms"
             element={

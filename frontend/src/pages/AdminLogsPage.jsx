@@ -5,6 +5,8 @@ import Pagination from '../components/Pagination';
 
 export default function AdminLogsPage() {
   const [logs, setLogs] = useState([]);
+  const [customers, setCustomers] = useState([]);
+  const [userId, setUserId] = useState('');
   const [summary, setSummary] = useState(null);
   const [pagination, setPagination] = useState(null);
   const [page, setPage] = useState(1);
@@ -20,6 +22,7 @@ export default function AdminLogsPage() {
     api
       .get('/admin/logs', {
         params: {
+          user_id: userId,
           channel,
           status,
           date_range: dateRange,
@@ -30,6 +33,7 @@ export default function AdminLogsPage() {
       })
       .then((res) => {
         setLogs(res.data.data || []);
+        setCustomers(res.data.customers || []);
         setSummary(res.data.summary || null);
         setPagination(res.data.pagination || null);
       })
@@ -43,7 +47,7 @@ export default function AdminLogsPage() {
     }, 250);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [channel, status, dateRange, search, perPage]);
+  }, [userId, channel, status, dateRange, search, perPage]);
 
   return (
     <div className="space-y-4">
@@ -82,6 +86,18 @@ export default function AdminLogsPage() {
               className="pl-8 pr-3 py-1.5 text-sm border border-slate-200 rounded-xl bg-white"
             />
           </div>
+          <select
+            value={userId}
+            onChange={(e) => setUserId(e.target.value)}
+            className="text-sm border border-slate-200 rounded-xl px-3 py-1.5 bg-white max-w-[200px]"
+          >
+            <option value="">All Customers</option>
+            {customers.map((c) => (
+              <option key={c.id} value={c.id}>
+                {c.name}
+              </option>
+            ))}
+          </select>
           <select
             value={channel}
             onChange={(e) => setChannel(e.target.value)}

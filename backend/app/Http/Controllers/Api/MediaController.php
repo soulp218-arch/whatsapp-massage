@@ -53,11 +53,43 @@ class MediaController extends Controller
         $filename = Str::random(40) . '.' . $ext;
         $file->move($targetDir, $filename);
 
+        $url = rtrim($request->getSchemeAndHttpHost(), '/') . '/api/media/' . $filename;
+
         return response()->json([
             'message' => 'File uploaded successfully',
-            'url' => asset('storage/media/' . $filename),
+            'url' => $url,
             'name' => $file->getClientOriginalName(),
             'size' => $size,
         ], 201);
+    }
+
+    public function show(string $filename)
+    {
+        if (! preg_match('/^[A-Za-z0-9._-]+$/', $filename)) {
+            abort(404);
+        }
+
+        $path = storage_path('app/public/media/' . $filename);
+        if (! is_file($path)) {
+            abort(404);
+        }
+
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        $mimeMap = [
+            'jpg' => 'image/jpeg',
+            'jpeg' => 'image/jpeg',
+            'png' => 'image/png',
+            'webp' => 'image/webp',
+            'gif' => 'image/gif',
+            'mp4' => 'video/mp4',
+            'mov' => 'video/quicktime',
+            'avi' => 'video/x-msvideo',
+            'pdf' => 'application/pdf',
+        ];
+
+        return response()->file($path, [
+            'Content-Type' => $mimeMap[$ext] ?? 'application/octet-stream',
+            'Cache-Control' => 'public, max-age=86400',
+        ]);
     }
 }

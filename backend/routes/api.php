@@ -5,6 +5,8 @@ use App\Http\Controllers\Api\BillingController;
 use App\Http\Controllers\Api\CallingController;
 use App\Http\Controllers\Api\ClientController;
 use App\Http\Controllers\Api\ExternalApiController;
+use App\Http\Controllers\Api\LiveChatController;
+use App\Http\Controllers\Api\MetaWebhookController;
 use App\Http\Controllers\Api\UserApiConnectionController;
 use App\Http\Controllers\Api\DashboardController;
 use App\Http\Controllers\Api\MediaController;
@@ -28,8 +30,15 @@ Route::post('/auth/login', [AuthController::class, 'login']);
 Route::post('/auth/register', [AuthController::class, 'register']);
 Route::get('/plans', [PlanController::class, 'index']);
 
+// Public Media File Serving (bypasses Windows symlink issues)
+Route::get('/media/{filename}', [MediaController::class, 'show']);
+
 // Public Customer Developer API (X-API-Key)
 Route::post('/v1/send', [ExternalApiController::class, 'send']);
+
+// Public Meta WhatsApp Cloud Webhook (Verification & Incoming Replies)
+Route::get('/webhooks/meta', [MetaWebhookController::class, 'verify']);
+Route::post('/webhooks/meta', [MetaWebhookController::class, 'receive']);
 
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/auth/me', [AuthController::class, 'me']);
@@ -74,6 +83,11 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::post('/my-api/meta-embedded-callback', [UserApiConnectionController::class, 'embeddedSignupCallback']);
     Route::post('/my-api/meta-disconnect', [UserApiConnectionController::class, 'disconnectMeta']);
     Route::post('/my-api/developer-key', [UserApiConnectionController::class, 'generateDeveloperKey']);
+
+    // Live Chat Inbox (2-Way Customer Replies)
+    Route::get('/live-chat/conversations', [LiveChatController::class, 'conversations']);
+    Route::get('/live-chat/messages/{phone}', [LiveChatController::class, 'messages']);
+    Route::post('/live-chat/send', [LiveChatController::class, 'send']);
 
     // Calling CRM & Telecalling Sheet
     Route::get('/calling', [CallingController::class, 'index']);

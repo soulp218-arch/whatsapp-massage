@@ -235,10 +235,7 @@ class WhatsappController extends Controller
     public function logs(Request $request): JsonResponse
     {
         $user = $request->user();
-        $query = WhatsappLog::query()->latest();
-        if (! $user->isSuperAdmin()) {
-            $query->where('user_id', $user->id);
-        }
+        $query = WhatsappLog::where('user_id', $user->id)->latest();
 
         if ($status = $request->query('status')) {
             if (in_array($status, ['sent', 'simulated', 'failed'], true)) {
@@ -311,6 +308,7 @@ class WhatsappController extends Controller
             'meta_app_id' => ['nullable', 'string', 'max:100'],
             'meta_app_secret' => ['nullable', 'string', 'max:500'],
             'meta_config_id' => ['nullable', 'string', 'max:100'],
+            'webhook_verify_token' => ['nullable', 'string', 'max:100'],
             'access_token' => ['nullable', 'string', 'max:2000'],
             'default_country_code' => ['required', 'string', 'max:10'],
             'quick_message' => ['required', 'string', 'max:4096'],
@@ -468,6 +466,7 @@ class WhatsappController extends Controller
             'meta_app_id' => $settings->meta_app_id ?? '',
             'has_meta_app_secret' => ! empty($settings->meta_app_secret),
             'meta_config_id' => $settings->meta_config_id ?? '',
+            'webhook_verify_token' => $settings->webhook_verify_token ?? 'wa_client_verify_2026',
             'waba_id' => $settings->waba_id ?? '',
             'business_name' => $settings->business_name ?? '',
             'connected_phone' => $settings->connected_phone ?? '',

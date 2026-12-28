@@ -14,16 +14,12 @@ class ClientController extends Controller
     public function index(Request $request): JsonResponse
     {
         $user = $request->user();
-        $query = Client::query()
+        $query = Client::where('user_id', $user->id)
             ->withCount([
                 'whatsappLogs as sent_count' => fn ($q) => $q->where('status', 'sent'),
                 'whatsappLogs as failed_count' => fn ($q) => $q->where('status', 'failed'),
             ])
             ->latest();
-
-        if (! $user->isSuperAdmin()) {
-            $query->where('user_id', $user->id);
-        }
 
         if ($search = trim((string) $request->query('search', ''))) {
             $query->where(function ($q) use ($search) {
